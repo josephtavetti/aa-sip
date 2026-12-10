@@ -193,6 +193,10 @@ class SoftphoneEngine extends ChangeNotifier {
     } finally {
       calloc.free(out);
     }
+    // Diagnostics without revealing the password: only whether one is set.
+    _appendLog('Account ${aorOf(a)} added (rc=$rc), transport '
+        '${a.transport.name}, proxy "${a.outboundProxy}", '
+        'password ${pw.isEmpty ? "EMPTY" : "set (${pw.length} chars)"}');
     registration[aorOf(a)] = rc == 0
         ? RegStatus(a.registerIntervalSec > 0 ? RegState.registering : RegState.off)
         : RegStatus(RegState.failed, SpException('add account', rc).reason);
