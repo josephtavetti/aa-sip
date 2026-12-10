@@ -95,9 +95,12 @@ jobs:
   # ------------------------------------------------------------------ Windows
   windows:
     name: Windows app
-    runs-on: windows-2022
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure unzip (needed by flutter-action)
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Generate platform folder
