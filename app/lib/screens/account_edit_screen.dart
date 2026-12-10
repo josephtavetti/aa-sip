@@ -69,7 +69,23 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
       enabled: _enabled,
     );
     // Empty password field on edit = keep the stored password.
-    final pw = _password.text.isEmpty && widget.existing != null ? null : _password.text;
+    var pw = _password.text.isEmpty && widget.existing != null ? null : _password.text;
+    if (pw != null && pw != pw.trim()) {
+      final trim = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Password has spaces at the start or end'),
+          content: const Text(
+              'This usually happens when pasting. Remove the leading/trailing spaces?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep as typed')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove spaces')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (trim == true) pw = pw.trim();
+    }
     try {
       await engine.saveAccount(acc, password: pw);
     } catch (e) {

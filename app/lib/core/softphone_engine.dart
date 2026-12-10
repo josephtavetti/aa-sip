@@ -159,7 +159,7 @@ class SoftphoneEngine extends ChangeNotifier {
   Future<void> saveAccount(SipAccount account, {String? password}) async {
     _log('Save account ${account.aor} (${account.transport.name}'
         '${account.port != null ? ':${account.port}' : ''}, new password: '
-        '${password == null ? 'no (keep stored)' : password.isEmpty ? 'EMPTY' : 'yes, ${password.length} chars'})');
+        '${password == null ? 'no (keep stored)' : password.isEmpty ? 'EMPTY' : 'yes, ${password.length} chars${_pwNotes(password)}'})');
     // Save the password first: if the keychain fails, nothing else changes.
     if (password != null) await _store.savePassword(account.id, password);
     final i = accounts.indexWhere((a) => a.id == account.id);
@@ -230,6 +230,12 @@ class SoftphoneEngine extends ChangeNotifier {
   }
 
   void _log(String msg) => AppLog.instance.add(msg);
+
+  /// Non-revealing password diagnostics (never the password itself).
+  static String _pwNotes(String pw) => [
+        if (pw != pw.trim()) ' WARNING: leading/trailing whitespace',
+        if (pw.runes.any((r) => r > 127)) ' contains non-ASCII characters',
+      ].join(',');
 
   Future<void> setDnd(bool value) async {
     dnd = value;
