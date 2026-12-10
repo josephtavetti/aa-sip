@@ -1,6 +1,6 @@
 # Build softphone_core.dll for Windows x64 (MSVC).
 #
-# Prerequisites: Visual Studio 2022 (Desktop C++), CMake 3.18+, Git, and
+# Prerequisites: Visual Studio 2022 or newer (Desktop C++; CMake picks the newest), CMake 3.18+, Git, and
 # vcpkg (https://github.com/microsoft/vcpkg, MIT) for OpenSSL.
 #
 #   $env:VCPKG_ROOT = "C:\src\vcpkg"
@@ -32,7 +32,7 @@ function Fetch($name, $repo, $tag) {
 function CMakeBuild($name, $srcDir, [string[]]$extra, [switch]$NoInstall, $target) {
   Write-Host "==> $name" -ForegroundColor Cyan
   $b = "$Out\$name"
-  cmake -S $srcDir -B $b -G "Visual Studio 17 2022" -A x64 `
+  cmake -S $srcDir -B $b -A x64 `
     "-DCMAKE_INSTALL_PREFIX=$Prefix" "-DCMAKE_PREFIX_PATH=$Prefix;$Vcpkg" `
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`$<`$<CONFIG:Debug>:Debug>DLL" @extra
   if ($LASTEXITCODE) { throw "configure $name failed" }
