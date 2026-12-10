@@ -1,0 +1,4 @@
+{
+  global: sp_*;
+  local: *;
+};

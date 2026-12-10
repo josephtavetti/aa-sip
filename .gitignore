@@ -1,0 +1,13 @@
+# native build output & fetched sources
+/build/
+# generated native libs copied into the app
+/app/android/app/src/main/jniLibs/
+/app/ios/Frameworks/SoftphoneCore.xcframework/
+/app/macos/Frameworks/libsoftphone_core.dylib
+/app/windows/runner/native/
+# Flutter
+/app/.dart_tool/
+/app/build/
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+.DS_Store

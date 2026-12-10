@@ -1,0 +1,384 @@
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/account.dart';
+import '../models/call.dart';
+import 'account_store.dart';
+import 'sp_bindings.dart';
+
+enum RegState { off, registering, registered, failed }
+
+class RegStatus {
+  const RegStatus(this.state, [this.detail = '']);
+  final RegState state;
+  final String detail;
+}
+
+/// App-wide state: owns the native core, accounts, live calls and history.
+class SoftphoneEngine extends ChangeNotifier {
+  SoftphoneEngine({AccountStore? store}) : _store = store ?? AccountStore();
+
+  final AccountStore _store;
+  SpBindings get _sp => SpBindings.instance;
+
+  NativeCallable<SpEventCallbackNative>? _callback;
+  bool _running = false;
+  String? startError;
+
+  final List<SipAccount> accounts = [];
+  final Map<String, RegStatus> registration = {}; // by core AOR
+  final Map<String, String> _coreAor = {}; // account id -> AOR from the core
+
+  /// The AOR the core uses for [a] (may include a port, e.g. sip:u@host:5080).
+  String aorOf(SipAccount a) => _coreAor[a.id] ?? a.aor;
+
+  RegStatus? registrationOf(SipAccount a) => registration[aorOf(a)];
+  final Map<String, ActiveCall> calls = {}; // by Call-ID
+  final List<CallRecord> history = [];
+  bool dnd = false;
+
+  /// Most recent call needing the user's attention (incoming or current).
+  ActiveCall? get focusedCall {
+    final ringing = calls.values.where((c) => c.state == CallState.incoming);
+    if (ringing.isNotEmpty) return ringing.first;
+    final live = calls.values.where((c) => c.state != CallState.closed);
+    return live.isEmpty ? null : live.last;
+  }
+
+  bool get running => _running;
+  String get coreVersion => _sp.version().toDartString();
+
+  // ---------------------------------------------------------------- lifecycle
+
+  Future<void> start() async {
+    if (_running) return;
+
+    accounts
+      ..clear()
+      ..addAll(await _store.loadAccounts());
+    history
+      ..clear()
+      ..addAll(await _store.loadHistory());
+    dnd = await _store.loadDnd();
+
+    try {
+      // Throws if the native library is missing (see docs/PLATFORM_SETUP.md).
+      SpBindings.instance;
+    } catch (e) {
+      startError = 'native core not found ($e)';
+      notifyListeners();
+      return;
+    }
+
+    _callback = NativeCallable<SpEventCallbackNative>.listener(_onNativeEvent);
+
+    final cfg = await _buildConfig();
+    final rc = using((arena) => _sp.start(
+          cfg.toNativeUtf8(allocator: arena),
+          'Softphone/0.1 (${Platform.operatingSystem})'
+              .toNativeUtf8(allocator: arena),
+          _callback!.nativeFunction,
+        ));
+    if (rc != 0) {
+      startError = SpException('start', rc).toString();
+      _callback?.close();
+      _callback = null;
+      notifyListeners();
+      return;
+    }
+    _running = true;
+    if (dnd) _sp.setDnd(1);
+
+    for (final a in accounts.where((a) => a.enabled)) {
+      await _addToCore(a);
+    }
+    notifyListeners();
+  }
+
+  void shutdown() {
+    if (!_running) return;
+    _sp.stop();
+    _callback?.close();
+    _callback = null;
+    _running = false;
+  }
+
+  Future<String> _buildConfig() async {
+    final p = _sp.defaultConfig();
+    var cfg = p.toDartString();
+    _sp.freeString(p);
+
+    // TLS server verification needs a CA store that OpenSSL can read.
+    if (Platform.isAndroid) {
+      final ca = await _androidCaBundle();
+      if (ca != null) cfg += 'sip_cafile\t\t$ca\n';
+    } else if (Platform.isMacOS) {
+      cfg += 'sip_cafile\t\t/etc/ssl/cert.pem\n';
+    }
+    // iOS / Windows: ship a CA bundle and add `sip_cafile <path>` here
+    // (see docs/PLATFORM_SETUP.md, "TLS certificates").
+    return cfg;
+  }
+
+  /// Android keeps system CAs as one PEM file per cert, named with the *old*
+  /// OpenSSL hash, which OpenSSL 3 can't use as a capath. Concatenate them
+  /// into one file instead. Android 14+ keeps them in the Conscrypt APEX.
+  Future<String?> _androidCaBundle() async {
+    const dirs = ['/apex/com.android.conscrypt/cacerts', '/system/etc/security/cacerts'];
+    for (final d in dirs) {
+      final dir = Directory(d);
+      if (!dir.existsSync()) continue;
+      final pem = StringBuffer();
+      for (final f in dir.listSync().whereType<File>()) {
+        try {
+          pem.writeln(f.readAsStringSync());
+        } catch (_) {/* unreadable entry: skip */}
+      }
+      if (pem.isEmpty) continue;
+      final out = File('${(await getApplicationSupportDirectory()).path}/cacerts.pem');
+      await out.writeAsString(pem.toString(), flush: true);
+      return out.path;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- accounts
+
+  Future<void> saveAccount(SipAccount account, {String? password}) async {
+    final i = accounts.indexWhere((a) => a.id == account.id);
+    if (i >= 0) {
+      // re-create in the core so changed settings take effect
+      _removeFromCore(accounts[i]);
+      accounts[i] = account;
+    } else {
+      accounts.add(account);
+    }
+    if (password != null) await _store.savePassword(account.id, password);
+    await _store.saveAccounts(accounts);
+    if (account.enabled) await _addToCore(account);
+    notifyListeners();
+  }
+
+  Future<void> deleteAccount(SipAccount account) async {
+    _removeFromCore(account);
+    accounts.removeWhere((a) => a.id == account.id);
+    await _store.deletePassword(account.id);
+    await _store.saveAccounts(accounts);
+    notifyListeners();
+  }
+
+  Future<void> _addToCore(SipAccount a) async {
+    if (!_running) return;
+    final pw = await _store.loadPassword(a.id) ?? '';
+    final out = calloc<Uint8>(512).cast<Utf8>();
+    var rc = -1;
+    try {
+      rc = using((arena) => _sp.accountAdd(
+            a.toAorLine().toNativeUtf8(allocator: arena),
+            pw.toNativeUtf8(allocator: arena),
+            out,
+            512,
+          ));
+      if (rc == 0) _coreAor[a.id] = out.toDartString();
+    } finally {
+      calloc.free(out);
+    }
+    registration[aorOf(a)] = rc == 0
+        ? RegStatus(a.registerIntervalSec > 0 ? RegState.registering : RegState.off)
+        : RegStatus(RegState.failed, SpException('add account', rc).reason);
+  }
+
+  void _removeFromCore(SipAccount a) {
+    final aor = aorOf(a);
+    registration.remove(aor);
+    _coreAor.remove(a.id);
+    if (!_running) return;
+    using((arena) => _sp.accountRemove(aor.toNativeUtf8(allocator: arena)));
+  }
+
+  void reRegister(SipAccount a) {
+    if (!_running) return;
+    using((arena) => _sp.accountRegister(aorOf(a).toNativeUtf8(allocator: arena)));
+  }
+
+  Future<void> setDnd(bool value) async {
+    dnd = value;
+    if (_running) _sp.setDnd(value ? 1 : 0);
+    await _store.saveDnd(value);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- calls
+
+  /// Returns null on success, otherwise an error message for the UI.
+  String? dial(SipAccount account, String target) {
+    target = target.trim();
+    if (target.isEmpty) return 'Enter a number or SIP address';
+    final id = calloc<Uint8>(256).cast<Utf8>();
+    try {
+      final rc = using((arena) => _sp.call(
+            aorOf(account).toNativeUtf8(allocator: arena),
+            target.toNativeUtf8(allocator: arena),
+            id,
+            256,
+          ));
+      if (rc != 0) return SpException('call', rc).toString();
+      final callId = id.toDartString();
+      calls.putIfAbsent(
+          callId,
+          () => ActiveCall(
+                id: callId,
+                accountAor: aorOf(account),
+                peerUri: target,
+                direction: CallDirection.outgoing,
+                state: CallState.outgoing,
+              ));
+      notifyListeners();
+      return null;
+    } finally {
+      calloc.free(id);
+    }
+  }
+
+  void answer(ActiveCall c) => _withId(c.id, (p) => _sp.answer(p));
+
+  /// Hang up, or reject (486 Busy Here) when the call is still ringing in.
+  void hangup(ActiveCall c) => _withId(
+      c.id, (p) => _sp.hangup(p, c.state == CallState.incoming ? 486 : 0));
+
+  void toggleMute(ActiveCall c) {
+    c.muted = !c.muted;
+    _withId(c.id, (p) => _sp.mute(p, c.muted ? 1 : 0));
+    notifyListeners();
+  }
+
+  void toggleHold(ActiveCall c) {
+    c.localHold = !c.localHold;
+    _withId(c.id, (p) => _sp.hold(p, c.localHold ? 1 : 0));
+    c.state = c.localHold ? CallState.onHold : CallState.established;
+    notifyListeners();
+  }
+
+  void sendDtmf(ActiveCall c, String digit) =>
+      _withId(c.id, (p) => _sp.dtmf(p, digit.codeUnitAt(0)));
+
+  String? transfer(ActiveCall c, String target) {
+    final rc = using((arena) => _sp.transfer(
+        c.id.toNativeUtf8(allocator: arena),
+        target.trim().toNativeUtf8(allocator: arena)));
+    return rc == 0 ? null : SpException('transfer', rc).toString();
+  }
+
+  void _withId(String id, int Function(Pointer<Utf8>) f) =>
+      using((arena) => f(id.toNativeUtf8(allocator: arena)));
+
+  // ---------------------------------------------------------------- events
+
+  void _onNativeEvent(Pointer<Utf8> json) {
+    var s = '';
+    try {
+      s = json.toDartString();
+    } finally {
+      _sp.freeString(json);
+    }
+    try {
+      handleEvent(jsonDecode(s) as Map<String, dynamic>);
+    } catch (e) {
+      debugPrint('softphone: bad event $s ($e)');
+    }
+  }
+
+  /// Applies one core event. Public for unit tests.
+  @visibleForTesting
+  void handleEvent(Map<String, dynamic> e) {
+    final type = e['type'] as String? ?? '';
+    final aor = e['aor'] as String? ?? '';
+    final id = e['call_id'] as String? ?? '';
+    final text = e['text'] as String? ?? '';
+
+    switch (type) {
+      case 'REGISTERING':
+        registration[aor] = const RegStatus(RegState.registering);
+      case 'REGISTER_OK':
+        registration[aor] = const RegStatus(RegState.registered);
+      case 'REGISTER_FAIL':
+        registration[aor] = RegStatus(RegState.failed, text);
+      case 'UNREGISTERING':
+        registration[aor] = const RegStatus(RegState.off);
+
+      case 'CALL_INCOMING':
+      case 'CALL_OUTGOING':
+        final incoming = type == 'CALL_INCOMING';
+        final newCall = calls.putIfAbsent(
+            id,
+            () => ActiveCall(
+                  id: id,
+                  accountAor: aor,
+                  peerUri: e['peer_uri'] as String? ?? '',
+                  peerName: e['peer_name'] as String? ?? '',
+                  direction:
+                      incoming ? CallDirection.incoming : CallDirection.outgoing,
+                  state: incoming ? CallState.incoming : CallState.outgoing,
+                ));
+        if ((e['peer_name'] as String? ?? '').isNotEmpty) {
+          newCall.peerName = e['peer_name'] as String;
+        }
+
+      case 'CALL_RINGING':
+      case 'CALL_PROGRESS':
+        calls[id]?.state = CallState.ringing;
+
+      case 'CALL_ESTABLISHED':
+        final est = calls[id];
+        if (est != null) {
+          est.state = CallState.established;
+          est.connectedAt ??= DateTime.now();
+        }
+
+      case 'CALL_HOLD':
+        calls[id]?.remoteHold = true;
+      case 'CALL_RESUME':
+        calls[id]?.remoteHold = false;
+
+      case 'CALL_CLOSED':
+        final closed = calls.remove(id);
+        if (closed != null) {
+          closed
+            ..state = CallState.closed
+            ..closeReason = text
+            ..closeCode = (e['scode'] as num?)?.toInt() ?? 0;
+          _recordHistory(closed);
+        }
+
+      default:
+        return; // nothing the UI cares about
+    }
+    notifyListeners();
+  }
+
+  void _recordHistory(ActiveCall c) {
+    final CallOutcome outcome;
+    if (c.connectedAt != null) {
+      outcome = CallOutcome.answered;
+    } else if (c.direction == CallDirection.incoming) {
+      outcome = c.closeReason.contains('Rejected') ? CallOutcome.rejected : CallOutcome.missed;
+    } else if (c.closeCode >= 400) {
+      outcome = CallOutcome.failed;
+    } else {
+      outcome = CallOutcome.cancelled;
+    }
+    history.insert(0, CallRecord.fromCall(c, outcome));
+    _store.saveHistory(history);
+  }
+
+  Future<void> clearHistory() async {
+    history.clear();
+    await _store.saveHistory(history);
+    notifyListeners();
+  }
+}

@@ -1,0 +1,124 @@
+# Builds the native core and the app for Android, macOS and Windows on every
+# push. Download the results from the run's "Artifacts" section.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------ core test
+  core-linux:
+    name: Core test (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev libpulse-dev
+      - run: scripts/build_core.sh linux
+      - run: python3 scripts/check_licenses.py
+
+  # ------------------------------------------------------------------ Dart checks
+  dart:
+    name: Flutter analyze + tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - run: python3 scripts/check_licenses.py   # now also checks Dart packages
+
+  # ------------------------------------------------------------------ Android
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generate platform folder
+        working-directory: app
+        run: flutter create --platforms=android --org com.yourcompany --project-name softphone .
+      - run: python3 scripts/setup_platforms.py
+      - name: Build native core (all ABIs)
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build_core.sh android
+      - name: Build APK
+        working-directory: app
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softphone-android-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+
+  # ------------------------------------------------------------------ macOS
+  macos:
+    name: macOS app
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generate platform folder
+        working-directory: app
+        run: flutter create --platforms=macos --org com.yourcompany --project-name softphone .
+      - run: python3 scripts/setup_platforms.py
+      - name: Build native core (universal)
+        run: scripts/build_core.sh macos
+      - name: Build app
+        working-directory: app
+        run: flutter build macos --release
+      - name: Bundle core into the app and sign (ad-hoc)
+        run: |
+          APP=$(ls -d app/build/macos/Build/Products/Release/*.app)
+          mkdir -p "$APP/Contents/Frameworks"
+          cp app/macos/Frameworks/libsoftphone_core.dylib "$APP/Contents/Frameworks/"
+          codesign --force --sign - "$APP/Contents/Frameworks/libsoftphone_core.dylib"
+          codesign --force --deep --sign - \
+            --entitlements app/macos/Runner/Release.entitlements "$APP"
+          cd "$(dirname "$APP")" && ditto -c -k --keepParent "$(basename "$APP")" "$GITHUB_WORKSPACE/softphone-macos.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softphone-macos
+          path: softphone-macos.zip
+
+  # ------------------------------------------------------------------ Windows
+  windows:
+    name: Windows app
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Generate platform folder
+        working-directory: app
+        run: flutter create --platforms=windows --org com.yourcompany --project-name softphone .
+      - run: python scripts/setup_platforms.py
+      - name: Build native core
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          ./scripts/build_core_windows.ps1
+      - name: Build app
+        working-directory: app
+        run: flutter build windows --release
+      - name: Add core DLL and zip
+        shell: pwsh
+        run: |
+          $rel = "app/build/windows/x64/runner/Release"
+          Copy-Item app/windows/runner/native/softphone_core.dll $rel
+          Compress-Archive -Path "$rel/*" -DestinationPath softphone-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softphone-windows
+          path: softphone-windows.zip
