@@ -28,10 +28,19 @@ void main() {
       );
       expect(
         a.toAorLine(),
-        r'"Alice \"A\" Smith" <sip:alice@sip.example.com:5061;transport=tls>'
+        r'"Alice \"A\" Smith" <sip:alice@sip.example.com:5061>'
         ';outbound="sip:proxy.example.com;transport=tls";regint=600'
         ';mediaenc=srtp-mand;medianat=ice;stunserver="stun:stun.example.com:3478"',
       );
+    });
+
+    test('TLS without proxy routes via the domain, no transport in AOR', () {
+      final a = SipAccount(
+          id: '5', username: 'jtorres', domain: 'avettianswer.sip.twilio.com',
+          transport: SipTransport.tls);
+      expect(a.toAorLine(),
+          '<sip:jtorres@avettianswer.sip.twilio.com>'
+          ';outbound="sip:avettianswer.sip.twilio.com;transport=tls";regint=600');
     });
 
     test('auth user with special characters is quoted', () {

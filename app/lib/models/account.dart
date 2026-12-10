@@ -52,17 +52,23 @@ class SipAccount {
       displayName.isNotEmpty ? '$displayName ($username@$domain)' : '$username@$domain';
 
   /// Builds the baresip account line (without password).
+  ///
+  /// The AOR never carries ";transport=..." (like Linphone): some servers
+  /// (e.g. Twilio) verify the digest against the Request-URI without it and
+  /// reject the login (403, "bad user credentials"). TCP/TLS is selected
+  /// through the outbound proxy instead, which defaults to the domain.
   String toAorLine() {
     final hostPort = port != null ? '$domain:$port' : domain;
-    final uriParams = transport == SipTransport.udp ? '' : ';transport=${transport.name}';
     final b = StringBuffer();
     if (displayName.isNotEmpty) {
       b.write('"${_escapeQuoted(displayName)}" ');
     }
-    b.write('<sip:$username@$hostPort$uriParams>');
+    b.write('<sip:$username@$hostPort>');
     if (authUser.isNotEmpty) b.write(';auth_user=${_param(authUser)}');
-    if (outboundProxy.isNotEmpty) {
-      var ob = outboundProxy.startsWith('sip:') ? outboundProxy : 'sip:$outboundProxy';
+    var ob = outboundProxy.isNotEmpty
+        ? (outboundProxy.startsWith('sip:') ? outboundProxy : 'sip:$outboundProxy')
+        : (transport != SipTransport.udp ? 'sip:$hostPort' : '');
+    if (ob.isNotEmpty) {
       if (transport != SipTransport.udp && !ob.contains('transport=')) {
         ob = '$ob;transport=${transport.name}';
       }
