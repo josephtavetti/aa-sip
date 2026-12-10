@@ -19,7 +19,7 @@ find_package(OpenSSL REQUIRED)
 set(BARESIP_BUILD_DIR "" CACHE PATH "baresip build dir (has libbaresip.a)")
 set(BARESIP_SOURCE_DIR "" CACHE PATH "baresip source dir")
 if(MSVC)
-  set(BARESIP_LIB "${BARESIP_BUILD_DIR}/baresip.lib")
+  set(BARESIP_LIB "${BARESIP_BUILD_DIR}/libbaresip.lib")  # OUTPUT_NAME libbaresip
 else()
   set(BARESIP_LIB "${BARESIP_BUILD_DIR}/libbaresip.a")
 endif()
