@@ -451,7 +451,6 @@ SP_API char *sp_default_config(void)
 		"module\t\t\tice" MOD_EXT "\n"
 		"module\t\t\tsrtp" MOD_EXT "\n"
 		"module\t\t\tdtls_srtp" MOD_EXT "\n"
-		"module\t\t\tmwi" MOD_EXT "\n"
 		"module\t\t\tnetroam" MOD_EXT "\n",
 		ad, ad, ad, ad))
 		return NULL;

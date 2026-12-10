@@ -56,6 +56,19 @@ void main() {
     });
   });
 
+  group('normalizeTarget', () {
+    test('cleans formatted phone numbers', () {
+      expect(SoftphoneEngine.normalizeTarget('+1(647) 215-5895'), '+16472155895');
+      expect(SoftphoneEngine.normalizeTarget(' 1 647.215.5895 '), '16472155895');
+      expect(SoftphoneEngine.normalizeTarget('1001'), '1001');
+      expect(SoftphoneEngine.normalizeTarget('*72#'), '*72#');
+    });
+    test('keeps SIP addresses intact', () {
+      expect(SoftphoneEngine.normalizeTarget('sip:bob@example.com'), 'sip:bob@example.com');
+      expect(SoftphoneEngine.normalizeTarget(' alice@pbx.example.com '), 'alice@pbx.example.com');
+    });
+  });
+
   group('SoftphoneEngine.handleEvent', () {
     late SoftphoneEngine engine;
 

@@ -247,8 +247,24 @@ class SoftphoneEngine extends ChangeNotifier {
   // ---------------------------------------------------------------- calls
 
   /// Returns null on success, otherwise an error message for the UI.
+  /// Turns what the user typed into a valid SIP target. Phone numbers like
+  /// "+1 (647) 215-5895" become "+16472155895": spaces, brackets, dashes and
+  /// dots are not allowed in a SIP URI (Twilio silently drops such INVITEs).
+  /// SIP addresses (with "@" or "sip:") are only trimmed.
+  static String normalizeTarget(String input) {
+    final t = input.trim();
+    if (t.contains('@') || t.toLowerCase().startsWith('sip:') ||
+        t.toLowerCase().startsWith('sips:')) {
+      return t.replaceAll(RegExp(r'\s'), '');
+    }
+    final cleaned = t.replaceAll(RegExp(r'[\s()\-.\u00A0\u2010-\u2015/]'), '');
+    return cleaned;
+  }
+
   String? dial(SipAccount account, String target) {
-    target = target.trim();
+    final typed = target;
+    target = normalizeTarget(target);
+    if (target != typed.trim()) _log('Dial: normalized "$typed" -> "$target"');
     if (target.isEmpty) return 'Enter a number or SIP address';
     final id = calloc<Uint8>(256).cast<Utf8>();
     try {
@@ -310,9 +326,10 @@ class SoftphoneEngine extends ChangeNotifier {
       () => _withId(c.id, (p) => _sp.dtmf(p, digit.codeUnitAt(0))));
 
   String? transfer(ActiveCall c, String target) {
+    target = normalizeTarget(target);
     final rc = using((arena) => _sp.transfer(
         c.id.toNativeUtf8(allocator: arena),
-        target.trim().toNativeUtf8(allocator: arena)));
+        target.toNativeUtf8(allocator: arena)));
     _log('Transfer call ${c.id} to "$target": '
         '${rc == 0 ? 'sent' : SpException('transfer', rc).reason}');
     return rc == 0 ? null : SpException('transfer', rc).toString();
