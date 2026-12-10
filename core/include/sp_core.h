@@ -100,8 +100,10 @@ SP_API int  sp_transfer_attended(const char *call_id,
 
 /** Do-not-disturb: new incoming calls are rejected with 480. */
 SP_API int  sp_set_dnd(int enabled);
-/** Print SIP messages to the log (stdout / logcat). Also enabled at start
- *  when the SP_SIP_TRACE environment variable is set. */
+/** Deliver every SIP message (type "SIP") and info-level log lines
+ *  (type "LOG") through the event callback. Warnings are always delivered
+ *  as "LOG". Also enabled at start when SP_SIP_TRACE is set.
+ *  Event: {"type":"SIP","text":"SEND TLS 1.2.3.4:5061 -> ...\nREGISTER ..."} */
 SP_API int  sp_set_sip_trace(int enabled);
 
 #ifdef __cplusplus

@@ -6,6 +6,7 @@ import '../models/call.dart';
 import 'accounts_view.dart';
 import 'call_screen.dart';
 import 'keypad_view.dart';
+import 'log_screen.dart';
 import 'recents_view.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -77,6 +78,10 @@ class _HomeScreenState extends State<HomeScreen> {
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'dnd') engine.setDnd(!engine.dnd);
+              if (v == 'log') {
+                Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const LogScreen()));
+              }
               if (v == 'about') {
                 showAboutDialog(
                   context: context,
@@ -90,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             itemBuilder: (_) => [
               CheckedPopupMenuItem(value: 'dnd', checked: engine.dnd, child: const Text('Do not disturb')),
+              const PopupMenuItem(value: 'log', child: Text('SIP log')),
               const PopupMenuItem(value: 'about', child: Text('About & licenses')),
             ],
           ),

@@ -238,6 +238,50 @@ static void follow_transfer(struct bevent *event)
 }
 
 
+/* Emit {"type":TYPE,"text":TEXT} (used for log lines and SIP messages). */
+static void emit_text(const char *type, const char *text)
+{
+	char *json = NULL, *out;
+
+	if (!sp.cb || !text)
+		return;
+	if (re_sdprintf(&json, "{\"type\":\"%s\",\"text\":\"%H\"}",
+			type, utf8_encode, text))
+		return;
+	out = dup_cstr(json);
+	mem_deref(json);
+	if (out)
+		sp.cb(out);
+}
+
+
+/* baresip log output -> app (may be called from any thread) */
+static void log_handler(uint32_t level, const char *msg)
+{
+	if (level >= LEVEL_WARN || sp.sip_trace)
+		emit_text("LOG", msg);
+}
+
+static struct log sp_log = { .h = log_handler };
+
+
+/* SIP message trace -> app */
+static void sip_trace(bool tx, enum sip_transp tp, const struct sa *src,
+		      const struct sa *dst, const uint8_t *pkt, size_t len,
+		      void *arg)
+{
+	char *text = NULL;
+	(void)arg;
+
+	if (re_sdprintf(&text, "%s %s %J -> %J\n%b",
+			tx ? "SEND" : "RECV", sip_transp_name(tp),
+			src, dst, pkt, len))
+		return;
+	emit_text("SIP", text);
+	mem_deref(text);
+}
+
+
 static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 {
 	(void)arg;
@@ -327,8 +371,9 @@ static int sip_thread(void *arg)
 	if (err)
 		goto fail;
 
+	log_register_handler(&sp_log);
 	if (sp.sip_trace)
-		uag_enable_sip_trace(true);
+		sip_set_trace_handler(uag_sip(), sip_trace);
 
 	sp.started = true;
 	signal_init(0);
@@ -336,6 +381,7 @@ static int sip_thread(void *arg)
 	(void)re_main(NULL);
 
 	bevent_unregister(event_handler);
+	log_unregister_handler(&sp_log);
 
  fail:
 	sp.mq = mem_deref(sp.mq);
@@ -538,7 +584,11 @@ static int do_account_remove(struct args *a)
 	if (!ua)
 		return ENOENT;
 
-	ua_unregister(ua);
+	/* Do NOT call ua_unregister() first: if a REGISTER is still pending,
+	   sipreg_unregister() starts a second request on the same sipreg, and
+	   when one finishes the sipreg is freed while the other still uses it
+	   (use-after-free -> crash). Destroying the UA lets libre's sipreg
+	   destructor wait for the pending request and unregister safely. */
 	(void)ua_destroy(ua);
 	return 0;
 }
@@ -559,9 +609,14 @@ static int do_account_register(struct args *a)
 		return ENOENT;
 
 	if (a->i)
-		return ua_register(ua);
+		return ua_register(ua);  /* replaces the sipreg: safe */
 
-	ua_unregister(ua);
+	/* see do_account_remove(): only unregister when no REGISTER can be
+	   pending, otherwise stop retrying and let the server expire it */
+	if (ua_isregistered(ua))
+		ua_unregister(ua);
+	else
+		ua_stop_register(ua);
 	return 0;
 }
 
@@ -804,7 +859,8 @@ SP_API int sp_set_dnd(int enabled)
 
 static int do_set_sip_trace(struct args *a)
 {
-	uag_enable_sip_trace(a->i != 0);
+	sp.sip_trace = a->i != 0;
+	sip_set_trace_handler(uag_sip(), sp.sip_trace ? sip_trace : NULL);
 	return 0;
 }
 

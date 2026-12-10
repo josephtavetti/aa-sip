@@ -39,6 +39,12 @@ class SoftphoneEngine extends ChangeNotifier {
 
   RegStatus? registrationOf(SipAccount a) => registration[aorOf(a)];
   final Map<String, ActiveCall> calls = {}; // by Call-ID
+
+  /// Recent log lines and SIP messages (newest last), for the SIP log screen.
+  final List<String> log = [];
+  final ValueNotifier<int> logVersion = ValueNotifier(0);
+  bool sipTrace = false;
+  static const _maxLog = 2000;
   final List<CallRecord> history = [];
   bool dnd = false;
 
@@ -205,6 +211,26 @@ class SoftphoneEngine extends ChangeNotifier {
     using((arena) => _sp.accountRegister(aorOf(a).toNativeUtf8(allocator: arena)));
   }
 
+  void setSipTrace(bool value) {
+    sipTrace = value;
+    if (_running) _sp.setSipTrace(value ? 1 : 0);
+    _appendLog('--- SIP log ${value ? 'started' : 'stopped'} ---');
+    notifyListeners();
+  }
+
+  void clearLog() {
+    log.clear();
+    logVersion.value++;
+  }
+
+  void _appendLog(String line) {
+    final t = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    log.add('${two(t.hour)}:${two(t.minute)}:${two(t.second)}  $line');
+    if (log.length > _maxLog) log.removeRange(0, log.length - _maxLog);
+    logVersion.value++;
+  }
+
   Future<void> setDnd(bool value) async {
     dnd = value;
     if (_running) _sp.setDnd(value ? 1 : 0);
@@ -296,6 +322,10 @@ class SoftphoneEngine extends ChangeNotifier {
   @visibleForTesting
   void handleEvent(Map<String, dynamic> e) {
     final type = e['type'] as String? ?? '';
+    if (type == 'LOG' || type == 'SIP') {
+      _appendLog((e['text'] as String? ?? '').trimRight());
+      return; // no full UI rebuild for log lines
+    }
     final aor = e['aor'] as String? ?? '';
     final id = e['call_id'] as String? ?? '';
     final text = e['text'] as String? ?? '';
@@ -357,6 +387,7 @@ class SoftphoneEngine extends ChangeNotifier {
       default:
         return; // nothing the UI cares about
     }
+    _appendLog('$type ${aor.isNotEmpty ? aor : ''} $text'.trim());
     notifyListeners();
   }
 

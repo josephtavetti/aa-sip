@@ -110,6 +110,14 @@ void main() {
       expect(engine.calls['c1']!.remoteHold, isFalse);
     });
 
+    test('LOG and SIP events go to the log, not to calls', () {
+      engine.handleEvent({'type': 'SIP', 'text': 'RECV TLS a -> b\nSIP/2.0 403 Forbidden\n'});
+      engine.handleEvent({'type': 'LOG', 'text': 'reg: 403 Forbidden'});
+      expect(engine.calls, isEmpty);
+      expect(engine.log.length, 2);
+      expect(engine.log.first, contains('403 Forbidden'));
+    });
+
     test('incoming call takes focus over an existing call', () {
       engine.handleEvent(ev('CALL_OUTGOING', id: 'out'));
       engine.handleEvent(ev('CALL_ESTABLISHED', id: 'out'));
