@@ -64,9 +64,9 @@ jobs:
       - run: python3 scripts/setup_platforms.py
       - name: Build native core (all ABIs)
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build_core.sh android
-      - name: Build APK
+      - name: Build APK (retry once on network hiccups)
         working-directory: app
-        run: flutter build apk --release
+        run: flutter build apk --release || (sleep 30 && flutter build apk --release)
       - uses: actions/upload-artifact@v4
         with:
           name: softphone-android-apk
@@ -145,6 +145,7 @@ jobs:
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [android, macos, windows]
     runs-on: ubuntu-24.04
+    concurrency: { group: publish-latest-build, cancel-in-progress: false }
     permissions:
       contents: write
     steps:
@@ -157,13 +158,26 @@ jobs:
           [ -f dl/softphone-macos/softphone-macos.zip ] && cp dl/softphone-macos/softphone-macos.zip out/Softphone-macos.zip
           [ -f dl/softphone-windows/softphone-windows.zip ] && cp dl/softphone-windows/softphone-windows.zip out/Softphone-windows.zip
           ls -la out
-      - name: Replace latest-build release
+      - name: Publish to latest-build release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -u
           [ -n "$(ls out)" ] || { echo "nothing to publish"; exit 0; }
-          gh release delete latest-build --yes --cleanup-tag || true
-          gh release create latest-build out/* --prerelease --target "$GITHUB_SHA" \
-            --title "Latest build ($(date -u +%Y-%m-%d) · ${GITHUB_SHA::7})" \
-            --notes "Test builds from main. Android: install the .apk. macOS: unzip, right-click softphone.app → Open. Windows: unzip, run softphone.exe."
+          # Never let an older run overwrite a newer build.
+          HEAD=$(gh api repos/$GH_REPO/commits/main -q .sha)
+          if [ "$HEAD" != "$GITHUB_SHA" ]; then
+            echo "main is now at ${HEAD::7}; skipping publish of ${GITHUB_SHA::7}"; exit 0
+          fi
+          TITLE="Latest build ($(date -u +%Y-%m-%d) · ${GITHUB_SHA::7})"
+          NOTES="Test builds from main @ ${GITHUB_SHA::7}. Android: install the .apk. macOS: unzip, then xattr -dr com.apple.quarantine softphone.app (or Open Anyway). Windows: unzip, run softphone.exe."
+          retry() { for i in 1 2 3 4 5; do "$@" && return 0; echo "retry $i: $*"; sleep $((i*10)); done; return 1; }
+          if gh release view latest-build >/dev/null 2>&1; then
+            retry gh release upload latest-build out/* --clobber
+            retry gh release edit latest-build --title "$TITLE" --notes "$NOTES" --prerelease
+            # move the tag to this commit so the release points at it
+            retry gh api -X PATCH repos/$GH_REPO/git/refs/tags/latest-build -f sha="$GITHUB_SHA" -F force=true
+          else
+            retry gh release create latest-build out/* --prerelease --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+          fi
