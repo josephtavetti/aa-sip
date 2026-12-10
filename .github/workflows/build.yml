@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
@@ -61,7 +61,7 @@ jobs:
   # ------------------------------------------------------------------ macOS
   macos:
     name: macOS app
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # arm64 runners are capacity-constrained; output is universal anyway
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
