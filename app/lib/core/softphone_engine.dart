@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/account.dart';
 import '../models/call.dart';
 import 'account_store.dart';
+import 'app_log.dart';
 import 'sp_bindings.dart';
 
 enum RegState { off, registering, registered, failed }
@@ -40,11 +41,8 @@ class SoftphoneEngine extends ChangeNotifier {
   RegStatus? registrationOf(SipAccount a) => registration[aorOf(a)];
   final Map<String, ActiveCall> calls = {}; // by Call-ID
 
-  /// Recent log lines and SIP messages (newest last), for the SIP log screen.
-  final List<String> log = [];
-  final ValueNotifier<int> logVersion = ValueNotifier(0);
-  bool sipTrace = false;
-  static const _maxLog = 2000;
+  /// SIP message capture; on by default so problems are always logged.
+  bool sipTrace = true;
   final List<CallRecord> history = [];
   bool dnd = false;
 
@@ -77,6 +75,7 @@ class SoftphoneEngine extends ChangeNotifier {
       SpBindings.instance;
     } catch (e) {
       startError = 'native core not found ($e)';
+      _log(startError!);
       notifyListeners();
       return;
     }
@@ -92,12 +91,16 @@ class SoftphoneEngine extends ChangeNotifier {
         ));
     if (rc != 0) {
       startError = SpException('start', rc).toString();
+      _log('SIP engine FAILED to start: $startError');
       _callback?.close();
       _callback = null;
       notifyListeners();
       return;
     }
     _running = true;
+    _log('SIP engine started (core ${_sp.version().toDartString()}), '
+        '${accounts.length} account(s), DND ${dnd ? 'on' : 'off'}');
+    if (sipTrace) _sp.setSipTrace(1);
     if (dnd) _sp.setDnd(1);
 
     for (final a in accounts.where((a) => a.enabled)) {
@@ -154,6 +157,9 @@ class SoftphoneEngine extends ChangeNotifier {
   // ---------------------------------------------------------------- accounts
 
   Future<void> saveAccount(SipAccount account, {String? password}) async {
+    _log('Save account ${account.aor} (${account.transport.name}'
+        '${account.port != null ? ':${account.port}' : ''}, new password: '
+        '${password == null ? 'no (keep stored)' : password.isEmpty ? 'EMPTY' : 'yes, ${password.length} chars'})');
     // Save the password first: if the keychain fails, nothing else changes.
     if (password != null) await _store.savePassword(account.id, password);
     final i = accounts.indexWhere((a) => a.id == account.id);
@@ -170,6 +176,7 @@ class SoftphoneEngine extends ChangeNotifier {
   }
 
   Future<void> deleteAccount(SipAccount account) async {
+    _log('Delete account ${aorOf(account)}');
     _removeFromCore(account);
     accounts.removeWhere((a) => a.id == account.id);
     await _store.deletePassword(account.id);
@@ -194,7 +201,7 @@ class SoftphoneEngine extends ChangeNotifier {
       calloc.free(out);
     }
     // Diagnostics without revealing the password: only whether one is set.
-    _appendLog('Account ${aorOf(a)} added (rc=$rc), transport '
+    _log('Account ${aorOf(a)} added (rc=$rc), transport '
         '${a.transport.name}, proxy "${a.outboundProxy}", '
         'password ${pw.isEmpty ? "EMPTY" : "set (${pw.length} chars)"}');
     registration[aorOf(a)] = rc == 0
@@ -218,22 +225,11 @@ class SoftphoneEngine extends ChangeNotifier {
   void setSipTrace(bool value) {
     sipTrace = value;
     if (_running) _sp.setSipTrace(value ? 1 : 0);
-    _appendLog('--- SIP log ${value ? 'started' : 'stopped'} ---');
+    _log('SIP message capture ${value ? 'ON' : 'OFF'}');
     notifyListeners();
   }
 
-  void clearLog() {
-    log.clear();
-    logVersion.value++;
-  }
-
-  void _appendLog(String line) {
-    final t = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    log.add('${two(t.hour)}:${two(t.minute)}:${two(t.second)}  $line');
-    if (log.length > _maxLog) log.removeRange(0, log.length - _maxLog);
-    logVersion.value++;
-  }
+  void _log(String msg) => AppLog.instance.add(msg);
 
   Future<void> setDnd(bool value) async {
     dnd = value;
@@ -256,8 +252,13 @@ class SoftphoneEngine extends ChangeNotifier {
             id,
             256,
           ));
-      if (rc != 0) return SpException('call', rc).toString();
+      if (rc != 0) {
+        _log('Dial "$target" from ${aorOf(account)} FAILED: '
+            '${SpException('call', rc).reason}');
+        return SpException('call', rc).toString();
+      }
       final callId = id.toDartString();
+      _log('Dial "$target" from ${aorOf(account)} -> call $callId');
       calls.putIfAbsent(
           callId,
           () => ActiveCall(
@@ -274,37 +275,51 @@ class SoftphoneEngine extends ChangeNotifier {
     }
   }
 
-  void answer(ActiveCall c) => _withId(c.id, (p) => _sp.answer(p));
+  void answer(ActiveCall c) =>
+      _act('Answer', c, () => _withId(c.id, (p) => _sp.answer(p)));
 
   /// Hang up, or reject (486 Busy Here) when the call is still ringing in.
-  void hangup(ActiveCall c) => _withId(
-      c.id, (p) => _sp.hangup(p, c.state == CallState.incoming ? 486 : 0));
+  void hangup(ActiveCall c) => _act(
+      c.state == CallState.incoming ? 'Decline' : 'Hang up',
+      c,
+      () => _withId(
+          c.id, (p) => _sp.hangup(p, c.state == CallState.incoming ? 486 : 0)));
 
   void toggleMute(ActiveCall c) {
     c.muted = !c.muted;
-    _withId(c.id, (p) => _sp.mute(p, c.muted ? 1 : 0));
+    _act(c.muted ? 'Mute' : 'Unmute', c,
+        () => _withId(c.id, (p) => _sp.mute(p, c.muted ? 1 : 0)));
     notifyListeners();
   }
 
   void toggleHold(ActiveCall c) {
     c.localHold = !c.localHold;
-    _withId(c.id, (p) => _sp.hold(p, c.localHold ? 1 : 0));
+    _act(c.localHold ? 'Hold' : 'Resume', c,
+        () => _withId(c.id, (p) => _sp.hold(p, c.localHold ? 1 : 0)));
     c.state = c.localHold ? CallState.onHold : CallState.established;
     notifyListeners();
   }
 
-  void sendDtmf(ActiveCall c, String digit) =>
-      _withId(c.id, (p) => _sp.dtmf(p, digit.codeUnitAt(0)));
+  void sendDtmf(ActiveCall c, String digit) => _act('DTMF $digit', c,
+      () => _withId(c.id, (p) => _sp.dtmf(p, digit.codeUnitAt(0))));
 
   String? transfer(ActiveCall c, String target) {
     final rc = using((arena) => _sp.transfer(
         c.id.toNativeUtf8(allocator: arena),
         target.trim().toNativeUtf8(allocator: arena)));
+    _log('Transfer call ${c.id} to "$target": '
+        '${rc == 0 ? 'sent' : SpException('transfer', rc).reason}');
     return rc == 0 ? null : SpException('transfer', rc).toString();
   }
 
-  void _withId(String id, int Function(Pointer<Utf8>) f) =>
+  int _withId(String id, int Function(Pointer<Utf8>) f) =>
       using((arena) => f(id.toNativeUtf8(allocator: arena)));
+
+  /// Runs a call action and logs it with its result.
+  void _act(String what, ActiveCall c, int Function() f) {
+    final rc = f();
+    _log('$what (call ${c.id}): ${rc == 0 ? 'ok' : SpException(what, rc).reason}');
+  }
 
   // ---------------------------------------------------------------- events
 
@@ -327,7 +342,7 @@ class SoftphoneEngine extends ChangeNotifier {
   void handleEvent(Map<String, dynamic> e) {
     final type = e['type'] as String? ?? '';
     if (type == 'LOG' || type == 'SIP') {
-      _appendLog((e['text'] as String? ?? '').trimRight());
+      _log((e['text'] as String? ?? '').trimRight());
       return; // no full UI rebuild for log lines
     }
     final aor = e['aor'] as String? ?? '';
@@ -391,7 +406,16 @@ class SoftphoneEngine extends ChangeNotifier {
       default:
         return; // nothing the UI cares about
     }
-    _appendLog('$type ${aor.isNotEmpty ? aor : ''} $text'.trim());
+    final peer = e['peer_uri'] as String? ?? '';
+    final scode = (e['scode'] as num?)?.toInt() ?? 0;
+    _log([
+      'EVENT $type',
+      if (aor.isNotEmpty) aor,
+      if (id.isNotEmpty) 'call $id',
+      if (peer.isNotEmpty) 'peer $peer',
+      if (scode != 0) 'code $scode',
+      if (text.isNotEmpty) '"$text"',
+    ].join(' | '));
     notifyListeners();
   }
 

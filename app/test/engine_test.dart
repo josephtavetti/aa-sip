@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:softphone/core/app_log.dart';
 import 'package:softphone/core/softphone_engine.dart';
 import 'package:softphone/models/account.dart';
 import 'package:softphone/models/call.dart';
@@ -51,6 +52,7 @@ void main() {
 
     setUp(() {
       SharedPreferences.setMockInitialValues({});
+      AppLog.instance.clear();
       engine = SoftphoneEngine();
     });
 
@@ -101,6 +103,12 @@ void main() {
       expect(engine.history.single.outcome, CallOutcome.failed);
     });
 
+    test('state events are logged with details', () {
+      engine.handleEvent(ev('REGISTER_FAIL', text: '403 Forbidden'));
+      expect(AppLog.instance.lines.last,
+          allOf(contains('REGISTER_FAIL'), contains('sip:a@x'), contains('403 Forbidden')));
+    });
+
     test('remote hold flags', () {
       engine.handleEvent(ev('CALL_OUTGOING'));
       engine.handleEvent(ev('CALL_ESTABLISHED'));
@@ -114,8 +122,8 @@ void main() {
       engine.handleEvent({'type': 'SIP', 'text': 'RECV TLS a -> b\nSIP/2.0 403 Forbidden\n'});
       engine.handleEvent({'type': 'LOG', 'text': 'reg: 403 Forbidden'});
       expect(engine.calls, isEmpty);
-      expect(engine.log.length, 2);
-      expect(engine.log.first, contains('403 Forbidden'));
+      expect(AppLog.instance.lines.length, 2);
+      expect(AppLog.instance.lines.first, contains('403 Forbidden'));
     });
 
     test('incoming call takes focus over an existing call', () {
