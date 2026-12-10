@@ -33,9 +33,9 @@ endif()
 find_library(OPUS_LIB NAMES opus REQUIRED)
 
 if(SP_SHARED)
-  add_library(sp_core SHARED src/sp_core.c)
+  add_library(sp_core SHARED src/sp_core.c src/sp_trust.c)
 else()
-  add_library(sp_core STATIC src/sp_core.c)
+  add_library(sp_core STATIC src/sp_core.c src/sp_trust.c)
 endif()
 
 set_target_properties(sp_core PROPERTIES OUTPUT_NAME softphone_core)
@@ -49,9 +49,9 @@ if(ANDROID)
 elseif(APPLE)
   list(APPEND SP_LINK "-framework AudioToolbox" "-framework CoreAudio"
                       "-framework AVFoundation" "-framework SystemConfiguration"
-                      "-framework CoreFoundation")
+                      "-framework CoreFoundation" "-framework Security")
 elseif(WIN32)
-  list(APPEND SP_LINK ole32 ksuser winmm ws2_32 iphlpapi dnsapi)
+  list(APPEND SP_LINK ole32 ksuser winmm ws2_32 iphlpapi dnsapi crypt32)
 else()
   find_library(PULSE_LIB pulse)          # only needed by the pulse module
   if(PULSE_LIB)

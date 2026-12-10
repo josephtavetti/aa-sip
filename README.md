@@ -103,7 +103,6 @@ python3 scripts/check_licenses.py
 ## Roadmap (not in version 1)
 
 1. **Incoming calls while the app is closed**: iOS needs PushKit + CallKit and a small push gateway server; Android needs a foreground service + ConnectionService (or FCM).
-2. CA bundle for TLS on iOS/Windows (see docs/PLATFORM_SETUP.md).
 3. Attended transfer UI (the core API `sp_transfer_attended` already exists), conference calls.
 4. Video (baresip supports VP8/VP9/H.264; needs a video rendering bridge).
 5. G.722 wideband via a permissively licensed codec library, plus contacts, presence and BLF.

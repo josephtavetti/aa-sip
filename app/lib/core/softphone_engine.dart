@@ -117,11 +117,9 @@ class SoftphoneEngine extends ChangeNotifier {
     if (Platform.isAndroid) {
       final ca = await _androidCaBundle();
       if (ca != null) cfg += 'sip_cafile\t\t$ca\n';
-    } else if (Platform.isMacOS) {
-      cfg += 'sip_cafile\t\t/etc/ssl/cert.pem\n';
     }
-    // iOS / Windows: ship a CA bundle and add `sip_cafile <path>` here
-    // (see docs/PLATFORM_SETUP.md, "TLS certificates").
+    // iOS, macOS and Windows: the core verifies TLS servers with the OS
+    // trust store itself (core/src/sp_trust.c), so no CA file is needed.
     return cfg;
   }
 

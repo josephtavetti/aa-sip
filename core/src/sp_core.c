@@ -9,6 +9,10 @@
 #include <re.h>
 #include <baresip.h>
 #include "sp_core.h"
+#include "sp_trust.h"
+
+/* exported by libre's OpenSSL backend (not in its public headers) */
+SSL_CTX *tls_ssl_ctx(const struct tls *tls);
 
 #define SP_VERSION "0.1.0"
 
@@ -302,6 +306,14 @@ static int sip_thread(void *arg)
 	err = ua_init(sp.user_agent, true, true, true);
 	if (err)
 		goto fail;
+
+	/* verify SIP/TLS servers against the OS trust store (Apple/Windows) */
+	if (uag_tls()) {
+		int terr = sp_trust_setup(tls_ssl_ctx(uag_tls()));
+		if (terr)
+			warning("sp_core: OS trust store setup failed (%m)\n",
+				terr);
+	}
 
 	err = conf_modules();
 	if (err)

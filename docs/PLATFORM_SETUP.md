@@ -115,13 +115,12 @@ Then make the edits below once per platform and commit the folders.
 
 ## TLS certificates
 
-To verify SIP-over-TLS servers, OpenSSL needs a CA store:
+SIP-over-TLS servers are verified against the operating system's trust store:
 
-| Platform | What the app does |
+| Platform | How |
 |---|---|
-| Android | builds `cacerts.pem` at startup from the system store (Conscrypt APEX on Android 14+, else `/system/etc/security/cacerts`) |
-| macOS | uses `/etc/ssl/cert.pem` |
-| iOS, Windows | **you need to supply one.** Bundle a CA file as an asset, copy it to app storage at startup and add `sip_cafile <path>` in `SoftphoneEngine._buildConfig()`. |
+| iOS, macOS | the core hands the server's certificate chain to Apple's Security framework (`core/src/sp_trust.c`), so the system and enterprise-installed roots apply |
+| Windows | OpenSSL reads the Windows certificate store (`org.openssl.winstore:`) |
+| Android | the app builds `cacerts.pem` at startup from the system store (Conscrypt APEX on Android 14+, else `/system/etc/security/cacerts`) |
 
-Until then, TLS on iOS and Windows fails verification. Don't work around that by
-setting `sip_verify_server no` in production.
+Don't set `sip_verify_server no` in production.
