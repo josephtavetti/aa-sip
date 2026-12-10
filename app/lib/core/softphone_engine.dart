@@ -150,6 +150,8 @@ class SoftphoneEngine extends ChangeNotifier {
   // ---------------------------------------------------------------- accounts
 
   Future<void> saveAccount(SipAccount account, {String? password}) async {
+    // Save the password first: if the keychain fails, nothing else changes.
+    if (password != null) await _store.savePassword(account.id, password);
     final i = accounts.indexWhere((a) => a.id == account.id);
     if (i >= 0) {
       // re-create in the core so changed settings take effect
@@ -158,7 +160,6 @@ class SoftphoneEngine extends ChangeNotifier {
     } else {
       accounts.add(account);
     }
-    if (password != null) await _store.savePassword(account.id, password);
     await _store.saveAccounts(accounts);
     if (account.enabled) await _addToCore(account);
     notifyListeners();

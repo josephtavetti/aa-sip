@@ -70,7 +70,20 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
     );
     // Empty password field on edit = keep the stored password.
     final pw = _password.text.isEmpty && widget.existing != null ? null : _password.text;
-    await engine.saveAccount(acc, password: pw);
+    try {
+      await engine.saveAccount(acc, password: pw);
+    } catch (e) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Could not save account'),
+          content: SelectableText('$e'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+      return;
+    }
     if (mounted) Navigator.of(context).pop();
   }
 

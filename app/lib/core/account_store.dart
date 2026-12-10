@@ -11,7 +11,12 @@ class AccountStore {
   static const _kDnd = 'dnd_v1';
   static const _maxHistory = 200;
 
-  final _secure = const FlutterSecureStorage();
+  // macOS: the default "data protection" keychain needs a keychain-access-
+  // groups entitlement, which only works with an Apple Developer signing
+  // identity. The login keychain works for ad-hoc signed test builds too.
+  final _secure = const FlutterSecureStorage(
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
+  );
 
   Future<List<SipAccount>> loadAccounts() async {
     final p = await SharedPreferences.getInstance();
