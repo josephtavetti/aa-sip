@@ -43,8 +43,8 @@ def android_manifest(t: str) -> str:
 
 def android_gradle(t: str) -> str:
     # minSdk = flutter.minSdkVersion  /  minSdkVersion flutter.minSdkVersion
-    t = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", t)
-    t = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 26", t)
+    t = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 28", t)
+    t = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 28", t)
     return t
 
 

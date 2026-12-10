@@ -26,9 +26,9 @@ Then make the edits below once per platform and commit the folders.
    This writes `app/android/app/src/main/jniLibs/<abi>/libsoftphone_core.so`
    for arm64-v8a, armeabi-v7a and x86_64. Gradle packages them automatically.
 
-2. **Min SDK 26** (AAudio). In `android/app/build.gradle(.kts)`:
+2. **Min SDK 28** (Android 9; required by the AAudio module). In `android/app/build.gradle(.kts)`:
    ```kotlin
-   defaultConfig { minSdk = 26 }
+   defaultConfig { minSdk = 28 }
    ```
 
 3. **Permissions**: add to `android/app/src/main/AndroidManifest.xml`, above `<application>`:
