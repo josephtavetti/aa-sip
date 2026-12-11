@@ -74,7 +74,8 @@ build_stack() {
   log "[$id] baresip (modules: $BARESIP_MODULES_COMMON;$audio)"
   cmake -S "$SRC/baresip" -B "$b/baresip" "${common[@]}" "${ssl[@]}" \
     -DSTATIC=ON -DOPUS_HINTS="$prefix" \
-    -DMODULES="$BARESIP_MODULES_COMMON;$audio" >"$b/baresip.cfg.log" 2>&1
+    -DMODULES="$BARESIP_MODULES_COMMON;$audio" >"$b/baresip.cfg.log" 2>&1 ||
+    { tail -n 60 "$b/baresip.cfg.log"; die "[$id] baresip configure failed"; }
   local detected
   detected="$(sed -n 's/.*MODULES_DETECTED=//p' "$b/baresip.cfg.log")"
   echo "detected: $detected"
@@ -84,14 +85,17 @@ build_stack() {
       *) die "baresip module '$m' was not detected (missing dev library?)" ;;
     esac
   done
-  cmake --build "$b/baresip" -j "$JOBS" --target baresip >/dev/null
+  cmake --build "$b/baresip" -j "$JOBS" --target baresip >"$b/baresip.build.log" 2>&1 ||
+    { grep -E "error|Error" "$b/baresip.build.log" | head -n 40; die "[$id] baresip build failed"; }
 
   log "[$id] sp_core ($kind)"
   local shared=ON; [ "$kind" = static ] && shared=OFF
   cmake -S "$ROOT/core" -B "$b/core" "${common[@]}" "${ssl[@]}" \
     -DSP_SHARED="$shared" -DBARESIP_BUILD_DIR="$b/baresip" \
-    -DBARESIP_SOURCE_DIR="$SRC/baresip" >/dev/null
-  cmake --build "$b/core" -j "$JOBS" >/dev/null
+    -DBARESIP_SOURCE_DIR="$SRC/baresip" >"$b/core.cfg.log" 2>&1 ||
+    { tail -n 40 "$b/core.cfg.log"; die "[$id] sp_core configure failed"; }
+  cmake --build "$b/core" -j "$JOBS" >"$b/core.build.log" 2>&1 ||
+    { grep -E "error|Error" "$b/core.build.log" | head -n 40; die "[$id] sp_core build failed"; }
 }
 
 # ---------------------------------------------------------------- OpenSSL
@@ -173,10 +177,12 @@ PLIST
 
 build_ios() {
   [ "$(uname -s)" = Darwin ] || die "iOS builds need macOS + Xcode"
-  # device (arm64) + simulator (arm64, x86_64)
-  for v in "iphoneos arm64 ios64-xcrun" \
-           "iphonesimulator arm64 iossimulator-arm64-xcrun" \
-           "iphonesimulator x86_64 iossimulator-x86_64-xcrun"; do
+  # Device only (arm64): enough for TestFlight / the App Store.
+  # IOS_SIMULATOR=1 also builds the simulator slices.
+  local slices=("iphoneos arm64 ios64-xcrun")
+  [ "${IOS_SIMULATOR:-0}" = 1 ] && slices+=("iphonesimulator arm64 iossimulator-arm64-xcrun"
+                                           "iphonesimulator x86_64 iossimulator-x86_64-xcrun")
+  for v in "${slices[@]}"; do
     # shellcheck disable=SC2086
     set -- $v
     local sdk="$1" arch="$2" ossl="$3" id="ios-$1-$2"
@@ -187,21 +193,21 @@ build_ios() {
       -DCMAKE_OSX_ARCHITECTURES="$arch" \
       -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DSP_BUILD_TESTS=OFF
   done
-  mkdir -p "$OUT/ios-sim"
-  lipo -create -output "$OUT/ios-sim/libsoftphone_core.dylib" \
-    "$OUT/ios-iphonesimulator-arm64/core/libsoftphone_core.dylib" \
-    "$OUT/ios-iphonesimulator-x86_64/core/libsoftphone_core.dylib"
   make_framework "$OUT/ios-iphoneos-arm64/core/libsoftphone_core.dylib" \
     "$OUT/ios-fw-device" iPhoneOS
-  make_framework "$OUT/ios-sim/libsoftphone_core.dylib" \
-    "$OUT/ios-fw-sim" iPhoneSimulator
+  local fws=(-framework "$OUT/ios-fw-device/SoftphoneCore.framework")
+  if [ "${IOS_SIMULATOR:-0}" = 1 ]; then
+    mkdir -p "$OUT/ios-sim"
+    lipo -create -output "$OUT/ios-sim/libsoftphone_core.dylib" \
+      "$OUT/ios-iphonesimulator-arm64/core/libsoftphone_core.dylib" \
+      "$OUT/ios-iphonesimulator-x86_64/core/libsoftphone_core.dylib"
+    make_framework "$OUT/ios-sim/libsoftphone_core.dylib" "$OUT/ios-fw-sim" iPhoneSimulator
+    fws+=(-framework "$OUT/ios-fw-sim/SoftphoneCore.framework")
+  fi
   local dst="$ROOT/app/ios/Frameworks/SoftphoneCore.xcframework"
   rm -rf "$dst"; mkdir -p "$(dirname "$dst")"
-  xcodebuild -create-xcframework \
-    -framework "$OUT/ios-fw-device/SoftphoneCore.framework" \
-    -framework "$OUT/ios-fw-sim/SoftphoneCore.framework" \
-    -output "$dst" >/dev/null
-  log "done: $dst (embed & sign it in Runner - see docs/PLATFORM_SETUP.md)"
+  xcodebuild -create-xcframework "${fws[@]}" -output "$dst" >/dev/null
+  log "done: $dst"
 }
 
 build_macos() {
