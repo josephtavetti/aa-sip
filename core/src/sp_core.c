@@ -556,6 +556,14 @@ static int do_account_add(struct args *a)
 
 	acc = ua_account(ua);
 	account_set_answermode(acc, ANSWERMODE_MANUAL);
+
+	/* Behind NAT the local address (e.g. 192.168.x.x) in the Contact is
+	 * unreachable for the server, so incoming calls fail (Twilio 32011).
+	 * Like Linphone, register the public address the server reports in
+	 * Via received/rport instead. Can be overridden with ;sipnat=... */
+	if (!account_sipnat(acc))
+		(void)account_set_sipnat(acc, "rport");
+
 	if (a->s2 && a->s2[0])
 		account_set_auth_pass(acc, a->s2);
 	copy_out(a->out, a->outsz, account_aor(acc));
