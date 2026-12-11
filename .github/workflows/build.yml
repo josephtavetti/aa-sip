@@ -89,10 +89,10 @@ jobs:
                   repos.addFirst(r)
               }
           }
-          beforeSettings { settings -> prepend(settings.pluginManagement.repositories) }
-          allprojects {
-              buildscript { prepend(repositories) }
-              prepend(repositories)
+          // settings-level only: some builds forbid project-level repositories
+          beforeSettings { settings ->
+              prepend(settings.pluginManagement.repositories)
+              prepend(settings.dependencyResolutionManagement.repositories)
           }
           GRADLE
       - name: Build APK (retries on network hiccups)
