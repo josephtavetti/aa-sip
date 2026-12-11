@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Get (or create) the App Store provisioning profile for the iOS app via the
+App Store Connect API, and install it for Xcode.
+
+env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (.p8), BUNDLE_ID, PROFILE_NAME,
+     CERT_SERIAL (serial of the Apple Distribution certificate we sign with)
+Prints nothing secret. Needs: pip install pyjwt cryptography
+"""
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import jwt
+
+KEY_ID = os.environ["ASC_KEY_ID"].strip()
+ISSUER = os.environ["ASC_ISSUER_ID"].strip()
+KEY = Path(os.environ["ASC_KEY_PATH"]).read_text()
+BUNDLE = os.environ["BUNDLE_ID"]
+NAME = os.environ["PROFILE_NAME"]
+SERIAL = os.environ.get("CERT_SERIAL", "").strip().upper().lstrip("0")
+API = "https://api.appstoreconnect.apple.com"
+
+
+def token():
+    now = int(time.time())
+    return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"},
+                      KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+
+
+def api(method, path, params=None, body=None):
+    url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, method=method,
+                                 data=json.dumps(body).encode() if body else None,
+                                 headers={"Authorization": "Bearer " + token(),
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            data = r.read()
+            return json.loads(data) if data else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        sys.exit(f"App Store Connect API {method} {path} failed: HTTP {e.code}\n{detail}\n"
+                 + ("Hint: the API key needs the App Manager or Admin role with access to "
+                    "Certificates, Identifiers & Profiles." if e.code in (401, 403) else ""))
+
+
+bundles = [b for b in api("GET", "/v1/bundleIds", {"filter[identifier]": BUNDLE, "limit": 200})["data"]
+           if b["attributes"]["identifier"] == BUNDLE]
+if not bundles:
+    sys.exit(f"Bundle ID {BUNDLE} is not registered (developer.apple.com > Identifiers).")
+bundle_id = bundles[0]["id"]
+
+certs = api("GET", "/v1/certificates",
+            {"filter[certificateType]": "DISTRIBUTION,IOS_DISTRIBUTION", "limit": 200})["data"]
+mine = [c for c in certs if c["attributes"].get("serialNumber", "").upper().lstrip("0") == SERIAL]
+if SERIAL and not mine:
+    sys.exit("The Apple Distribution certificate in IOS_DIST_P12_BASE64 was not found in this "
+             "team (wrong team or revoked certificate?).")
+cert_ids = [c["id"] for c in (mine or certs)]
+print(f"bundle {BUNDLE} ok; using {len(cert_ids)} distribution certificate(s)")
+
+profile = None
+for p in api("GET", "/v1/profiles", {"filter[name]": NAME, "include": "certificates",
+                                     "limit": 50})["data"]:
+    attrs = p["attributes"]
+    has = {c["id"] for c in p["relationships"]["certificates"].get("data", [])}
+    if attrs["profileState"] == "ACTIVE" and set(cert_ids) <= has:
+        profile = p
+        print(f"reusing profile '{NAME}'")
+        break
+    api("DELETE", f"/v1/profiles/{p['id']}")  # stale (expired / other certificate)
+    print(f"removed outdated profile '{NAME}'")
+
+if not profile:
+    profile = api("POST", "/v1/profiles", body={"data": {
+        "type": "profiles",
+        "attributes": {"name": NAME, "profileType": "IOS_APP_STORE"},
+        "relationships": {
+            "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+            "certificates": {"data": [{"type": "certificates", "id": i} for i in cert_ids]},
+        }}})["data"]
+    print(f"created profile '{NAME}'")
+
+content = base64.b64decode(profile["attributes"]["profileContent"])
+uuid = profile["attributes"]["uuid"]
+for d in ("Library/MobileDevice/Provisioning Profiles",
+          "Library/Developer/Xcode/UserData/Provisioning Profiles"):
+    target = Path.home() / d
+    target.mkdir(parents=True, exist_ok=True)
+    (target / f"{uuid}.mobileprovision").write_bytes(content)
+print(f"installed profile {uuid}")

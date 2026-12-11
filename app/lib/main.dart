@@ -39,7 +39,8 @@ Future<void> main() async {
   });
 
   // Microphone permission (macOS/Windows prompt via the OS on first use).
-  if (Platform.isAndroid || Platform.isIOS) {
+  // (iOS asks by itself the first time the microphone is used.)
+  if (Platform.isAndroid) {
     final mic = await Permission.microphone.request();
     log.add('Microphone permission: $mic');
   }

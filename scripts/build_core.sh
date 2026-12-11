@@ -160,7 +160,7 @@ make_framework() { # $1 = dylib, $2 = output dir, $3 = platform name
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>SoftphoneCore</string>
-  <key>CFBundleIdentifier</key><string>com.yourcompany.SoftphoneCore</string>
+  <key>CFBundleIdentifier</key><string>com.avetti.talk.SoftphoneCore</string>
   <key>CFBundleName</key><string>SoftphoneCore</string>
   <key>CFBundlePackageType</key><string>FMWK</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

@@ -53,6 +53,10 @@ def android_gradle(t: str) -> str:
 
 APP_NAME = "Avetti Talk"
 
+# The ID registered with Apple (App Store Connect) and used on Android too.
+BUNDLE_ID = "com.avetti.talk"
+TEMPLATE_ID = "com.yourcompany.softphone"  # what `flutter create --org com.yourcompany` makes
+
 
 def android_label(t: str) -> str:
     return re.sub(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', t, count=1)
@@ -136,6 +140,14 @@ def plist_set_string(key: str, value: str):
         return t[:i] + f"\t<key>{key}</key>\n\t<string>{value}</string>\n" + t[i:]
     return fn
 
+
+# Bundle / application IDs (the Kotlin package and Android namespace stay as generated)
+edit(APP / "ios/Runner.xcodeproj/project.pbxproj", lambda t: t.replace(TEMPLATE_ID, BUNDLE_ID))
+edit(APP / "macos/Runner.xcodeproj/project.pbxproj", lambda t: t.replace(TEMPLATE_ID, BUNDLE_ID))
+edit(APP / "macos/Runner/Configs/AppInfo.xcconfig", lambda t: t.replace(TEMPLATE_ID, BUNDLE_ID))
+for name in ("build.gradle.kts", "build.gradle"):
+    edit(APP / "android/app" / name,
+         lambda t: re.sub(r'(applicationId\s*=?\s*)"[^"]*"', rf'\1"{BUNDLE_ID}"', t))
 
 edit(APP / "ios/Runner/Info.plist", plist_set_string("CFBundleDisplayName", APP_NAME))
 edit(APP / "ios/Runner/Info.plist", plist_set_string("CFBundleName", APP_NAME))
