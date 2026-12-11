@@ -266,12 +266,195 @@ static struct log sp_log = { .h = log_handler };
 
 
 /* SIP message trace -> app */
+/* ---- NAT keep-alive for TCP/TLS registrations ---------------------- */
+
+/*
+ * Incoming calls arrive over the connection the app opened to register.
+ * Routers drop idle connections after a few minutes, after which the
+ * server can no longer reach the app (Twilio error 32011). Like Linphone,
+ * send a CRLF ping on that connection every 25 s (RFC 5626 section 4.4.1;
+ * no pong is required, so it also works with servers that don't answer).
+ * If the connection is gone, register again at once over a new one,
+ * instead of waiting for the next periodic re-registration.
+ */
+enum { KA_INTERVAL_MS = 25000 };
+
+struct ka_flow {
+	struct le le;
+	char *aor;
+	enum sip_transp tp;
+	struct sa dst;     /* server end of the registration connection */
+	struct sa laddr;   /* our end of it */
+};
+
+static struct list ka_flows;
+static struct tmr ka_tmr;
+
+
+static void ka_destructor(void *arg)
+{
+	struct ka_flow *f = arg;
+
+	list_unlink(&f->le);
+	mem_deref(f->aor);
+}
+
+
+static struct ka_flow *ka_find(const char *aor)
+{
+	struct le *le;
+
+	for (le = list_head(&ka_flows); le; le = le->next) {
+		struct ka_flow *f = le->data;
+		if (aor && 0 == str_casecmp(f->aor, aor))
+			return f;
+	}
+	return NULL;
+}
+
+
+/* Called with the local address of the connection that would be used.
+   A different one means ours is gone: don't open a new one for a ping. */
+static int ka_connh(struct sa *laddr, const struct sa *dst, struct mbuf *mb,
+		    void *arg)
+{
+	struct ka_flow *f = arg;
+	(void)dst;
+	(void)mb;
+
+	return sa_cmp(laddr, &f->laddr, SA_ALL) ? 0 : ECONNRESET;
+}
+
+
+static void ka_tick(void *arg)
+{
+	struct le *le = list_head(&ka_flows);
+	(void)arg;
+
+	while (le) {
+		struct ka_flow *f = le->data;
+		struct ua *ua = uag_find_aor(f->aor);
+		struct mbuf *mb;
+		int err;
+
+		le = le->next;
+
+		if (!ua) {
+			mem_deref(f);
+			continue;
+		}
+		if (!ua_isregistered(ua))
+			continue;
+
+		mb = mbuf_alloc(4);
+		if (!mb)
+			continue;
+		(void)mbuf_write_str(mb, "\r\n\r\n");
+		mb->pos = 0;
+
+		err = sip_send_conn(uag_sip(), NULL, f->tp, &f->dst, NULL, mb,
+				    ka_connh, f);
+		mem_deref(mb);
+
+		if (err) {
+			warning("sp_core: %s: connection to server lost (%m),"
+				" registering again\n", f->aor, err);
+			mem_deref(f);   /* learned again on REGISTER_OK */
+			(void)ua_register(ua);
+		}
+	}
+
+	if (!list_isempty(&ka_flows))
+		tmr_start(&ka_tmr, KA_INTERVAL_MS, ka_tick, NULL);
+}
+
+
+/* Called from the SIP trace hook for every message received over TCP/TLS:
+   a 2xx to REGISTER tells which connection carries that registration. */
+static void ka_learn(enum sip_transp tp, const struct sa *src,
+		     const struct sa *dst, const uint8_t *pkt, size_t len)
+{
+	static const char sig[] = "SIP/2.0 2";
+	struct sip_msg *msg = NULL;
+	struct mbuf *mb;
+	struct ua *ua;
+	struct ka_flow *f;
+	const char *aor;
+	char *uri = NULL;
+
+	if (len < sizeof(sig) || memcmp(pkt, sig, sizeof(sig) - 1))
+		return;
+
+	mb = mbuf_alloc(len);
+	if (!mb)
+		return;
+	(void)mbuf_write_mem(mb, pkt, len);
+	mb->pos = 0;
+
+	if (sip_msg_decode(&msg, mb) ||
+	    pl_strcasecmp(&msg->cseq.met, "REGISTER") ||
+	    (msg->to.uri.port
+	     ? re_sdprintf(&uri, "sip:%r@%r:%u", &msg->to.uri.user,
+			   &msg->to.uri.host, msg->to.uri.port)
+	     : re_sdprintf(&uri, "sip:%r@%r", &msg->to.uri.user,
+			   &msg->to.uri.host)))
+		goto out;
+
+	ua = uag_find_aor(uri);
+	if (!ua)
+		goto out;
+
+	aor = account_aor(ua_account(ua));
+	f = ka_find(aor);
+	if (!f) {
+		f = mem_zalloc(sizeof(*f), ka_destructor);
+		if (!f || str_dup(&f->aor, aor)) {
+			mem_deref(f);
+			goto out;
+		}
+		list_append(&ka_flows, &f->le, f);
+	}
+
+	f->tp    = tp;
+	f->dst   = *src;
+	f->laddr = *dst;
+
+	if (!tmr_isrunning(&ka_tmr))
+		tmr_start(&ka_tmr, KA_INTERVAL_MS, ka_tick, NULL);
+
+ out:
+	mem_deref(uri);
+	mem_deref(msg);
+	mem_deref(mb);
+}
+
+
+static void ka_close(void)
+{
+	tmr_cancel(&ka_tmr);
+	list_flush(&ka_flows);
+}
+
+
 static void sip_trace(bool tx, enum sip_transp tp, const struct sa *src,
 		      const struct sa *dst, const uint8_t *pkt, size_t len,
 		      void *arg)
 {
 	char *text = NULL;
+	size_t i;
 	(void)arg;
+
+	if (!tx && tp != SIP_TRANSP_UDP)
+		ka_learn(tp, src, dst, pkt, len);
+
+	if (!sp.sip_trace)
+		return;
+
+	/* keep-alive pings/pongs ("\r\n\r\n" / "\r\n") would flood the log */
+	for (i = 0; i < len && (pkt[i] == '\r' || pkt[i] == '\n'); i++)
+		;
+	if (i == len)
+		return;
 
 	if (re_sdprintf(&text, "%s %s %J -> %J\n%b",
 			tx ? "SEND" : "RECV", sip_transp_name(tp),
@@ -372,8 +555,8 @@ static int sip_thread(void *arg)
 		goto fail;
 
 	log_register_handler(&sp_log);
-	if (sp.sip_trace)
-		sip_set_trace_handler(uag_sip(), sip_trace);
+	/* always on: the keep-alive learns its connections from it */
+	sip_set_trace_handler(uag_sip(), sip_trace);
 
 	sp.started = true;
 	signal_init(0);
@@ -382,6 +565,7 @@ static int sip_thread(void *arg)
 
 	bevent_unregister(event_handler);
 	log_unregister_handler(&sp_log);
+	ka_close();
 
  fail:
 	sp.mq = mem_deref(sp.mq);
@@ -596,6 +780,7 @@ static int do_account_remove(struct args *a)
 	   when one finishes the sipreg is freed while the other still uses it
 	   (use-after-free -> crash). Destroying the UA lets libre's sipreg
 	   destructor wait for the pending request and unregister safely. */
+	mem_deref(ka_find(account_aor(ua_account(ua))));
 	(void)ua_destroy(ua);
 	return 0;
 }
@@ -867,7 +1052,6 @@ SP_API int sp_set_dnd(int enabled)
 static int do_set_sip_trace(struct args *a)
 {
 	sp.sip_trace = a->i != 0;
-	sip_set_trace_handler(uag_sip(), sp.sip_trace ? sip_trace : NULL);
 	return 0;
 }
 

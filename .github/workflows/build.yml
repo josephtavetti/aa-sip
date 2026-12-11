@@ -32,6 +32,7 @@ jobs:
           (cd build/asan && ./sp_core_test | tail -1)
           python3 -I core/test/regress_edit_while_registering.py build/asan/libsoftphone_core.so
           python3 -I core/test/test_nat_contact.py build/asan/libsoftphone_core.so
+          python3 -I core/test/test_keepalive.py build/asan/libsoftphone_core.so
       - run: python3 scripts/check_licenses.py
 
   # ------------------------------------------------------------------ Dart checks
