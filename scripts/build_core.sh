@@ -191,7 +191,8 @@ build_ios() {
     build_stack "$id" "$prefix" audiounit shared \
       -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" \
       -DCMAKE_OSX_ARCHITECTURES="$arch" \
-      -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DSP_BUILD_TESTS=OFF
+      -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DSP_BUILD_TESTS=OFF \
+      -DCMAKE_MACOSX_BUNDLE=OFF  # iOS would make executables app bundles
   done
   make_framework "$OUT/ios-iphoneos-arm64/core/libsoftphone_core.dylib" \
     "$OUT/ios-fw-device" iPhoneOS
