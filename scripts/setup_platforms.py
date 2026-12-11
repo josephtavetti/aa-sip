@@ -60,6 +60,27 @@ edit(APP / "android/app/src/main/AndroidManifest.xml", android_label)
 edit(APP / "android/app/build.gradle.kts", android_gradle)
 edit(APP / "android/app/build.gradle", android_gradle)
 
+
+# Maven Central often answers GitHub's build machines with 429 (Too Many
+# Requests). Try Google's official mirror of Maven Central first.
+MAVEN_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+
+def maven_mirror(t: str) -> str:
+    if MAVEN_MIRROR in t:
+        return t
+    kts = 'maven { url = uri("%s") }' % MAVEN_MIRROR
+    groovy = "maven { url '%s' }" % MAVEN_MIRROR
+    def rep(m):
+        indent = m.group(1)
+        return f"{indent}{kts if path_is_kts else groovy}\n{indent}mavenCentral()"
+    return re.sub(r"(^[ \t]*)mavenCentral\(\)", rep, t, flags=re.M)
+
+
+for name in ["settings.gradle.kts", "build.gradle.kts", "settings.gradle", "build.gradle"]:
+    path_is_kts = name.endswith(".kts")
+    edit(APP / "android" / name, maven_mirror)
+
 # ---------------------------------------------------------------- Apple plists
 def plist_add(entries: dict):
     def fn(t: str) -> str:

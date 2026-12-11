@@ -69,9 +69,40 @@ jobs:
         run: dart run flutter_launcher_icons -f icons/android.yaml
       - name: Build native core (all ABIs)
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build_core.sh android
-      - name: Build APK (retry once on network hiccups)
+      - name: Gradle download cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/pubspec.yaml', 'scripts/deps.env') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Use Google's Maven Central mirror first (Maven Central rate-limits CI with 429)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'GRADLE'
+          def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def prepend = { repos ->
+              if (repos.findByName('MavenCentralMirror') == null) {
+                  def r = repos.maven { name = 'MavenCentralMirror'; url = MIRROR }
+                  repos.remove(r)
+                  repos.addFirst(r)
+              }
+          }
+          beforeSettings { settings -> prepend(settings.pluginManagement.repositories) }
+          allprojects {
+              buildscript { prepend(repositories) }
+              prepend(repositories)
+          }
+          GRADLE
+      - name: Build APK (retries on network hiccups)
         working-directory: app
-        run: flutter build apk --release || (sleep 30 && flutter build apk --release)
+        run: |
+          for i in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "attempt $i failed; waiting before retry"; sleep $((i*60))
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: softphone-android-apk
