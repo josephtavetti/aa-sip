@@ -213,8 +213,6 @@ class _AccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final name = account.displayName.isNotEmpty ? account.displayName : account.username;
-    final secure = account.transport == SipTransport.tls &&
-        account.mediaEncryption != MediaEncryption.none;
 
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -230,19 +228,6 @@ class _AccountCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-              const SizedBox(height: 2),
-              Row(children: [
-                if (secure) ...[
-                  Icon(Icons.lock_rounded, size: 12, color: scheme.onSurfaceVariant),
-                  const SizedBox(width: 3),
-                ],
-                Flexible(
-                  child: Text('${account.username}@${account.domain}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                ),
-              ]),
             ],
           ),
         ),

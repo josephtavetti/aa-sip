@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import 'core/app_log.dart';
+import 'core/call_alerts.dart';
 import 'core/softphone_engine.dart';
 import 'screens/home_screen.dart';
 import 'theme/brand.dart';
@@ -42,9 +43,18 @@ Future<void> main() async {
     final mic = await Permission.microphone.request();
     log.add('Microphone permission: $mic');
   }
+  // Android 13+: allowed to show the incoming-call notification
+  if (Platform.isAndroid) {
+    final n = await Permission.notification.request();
+    log.add('Notification permission: $n');
+  }
 
   final engine = SoftphoneEngine();
   await engine.start();
+
+  // ring/notify about incoming calls while the app is in the background
+  callAlerts = CallAlerts(engine);
+  await callAlerts!.init();
 
   runApp(ChangeNotifierProvider.value(value: engine, child: const SoftphoneApp()));
 }
@@ -55,6 +65,8 @@ class SoftphoneApp extends StatefulWidget {
   @override
   State<SoftphoneApp> createState() => _SoftphoneAppState();
 }
+
+CallAlerts? callAlerts;
 
 class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver {
   @override
@@ -71,6 +83,7 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    callAlerts?.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.detached) {
       context.read<SoftphoneEngine>().shutdown();
     }

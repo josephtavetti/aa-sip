@@ -30,6 +30,9 @@ ANDROID_PERMS = [
     "android.permission.MODIFY_AUDIO_SETTINGS",
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.WAKE_LOCK",
+    "android.permission.POST_NOTIFICATIONS",      # incoming-call notification
+    "android.permission.USE_FULL_SCREEN_INTENT",  # ...shown full screen when locked
+    "android.permission.VIBRATE",
 ]
 
 
@@ -57,6 +60,26 @@ def android_label(t: str) -> str:
 
 edit(APP / "android/app/src/main/AndroidManifest.xml", android_manifest)
 edit(APP / "android/app/src/main/AndroidManifest.xml", android_label)
+
+
+def android_activity_lockscreen(t: str) -> str:
+    # let the incoming-call screen appear over the lock screen
+    if "android:showWhenLocked" in t:
+        return t
+    return re.sub(r'(<activity\b[^>]*android:name="\.MainActivity")',
+                  r'\1\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"',
+                  t, count=1)
+
+
+edit(APP / "android/app/src/main/AndroidManifest.xml", android_activity_lockscreen)
+
+# MainActivity with the incoming-call notification (scripts/android/MainActivity.kt)
+for kt in (APP / "android/app/src/main").glob("**/MainActivity.kt"):
+    pkg = re.search(r"^package\s+(\S+)", kt.read_text(), re.M)
+    src = (Path(__file__).parent / "android" / "MainActivity.kt").read_text()
+    if pkg:
+        src = re.sub(r"^package\s+\S+", f"package {pkg.group(1)}", src, count=1, flags=re.M)
+    edit(kt, lambda _t, s=src: s)
 edit(APP / "android/app/build.gradle.kts", android_gradle)
 edit(APP / "android/app/build.gradle", android_gradle)
 

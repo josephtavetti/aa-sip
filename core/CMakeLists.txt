@@ -45,7 +45,7 @@ target_compile_definitions(sp_core PRIVATE STATIC)
 set(SP_LINK ${BARESIP_LIB} libre::re ${OPUS_LIB} OpenSSL::SSL OpenSSL::Crypto)
 
 if(ANDROID)
-  list(APPEND SP_LINK aaudio log)
+  list(APPEND SP_LINK aaudio log m)
 elseif(APPLE)
   list(APPEND SP_LINK "-framework AudioToolbox" "-framework CoreAudio"
                       "-framework AVFoundation" "-framework SystemConfiguration"

@@ -5,11 +5,16 @@
  * baresip and libre are (c) Baresip Foundation et al., BSD-3-Clause.
  */
 #include <string.h>
+#include <math.h>
 #include <stdlib.h>
 #include <re.h>
 #include <baresip.h>
 #include "sp_core.h"
 #include "sp_trust.h"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 /* exported by libre's OpenSSL backend (not in its public headers) */
 SSL_CTX *tls_ssl_ctx(const struct tls *tls);
@@ -436,6 +441,155 @@ static void ka_close(void)
 }
 
 
+/* ---- ringtone ------------------------------------------------------ */
+
+/*
+ * The app rings while a call is incoming: a two-note ring normally, or a
+ * soft double beep ("call waiting") when another call is already in
+ * progress. The tones are generated here, so there is no sound file to
+ * ship or license.
+ */
+enum { RING_SRATE = 16000 };
+
+static struct play *ring_play;
+static struct mbuf *ring_tone;      /* normal ring */
+static struct mbuf *ring_wait_tone; /* call waiting */
+static bool ring_waiting;           /* which one ring_play is playing */
+static struct tmr ring_tmr;
+
+/* Appends `ms` of the given frequencies (0 = silence) with soft edges. */
+static int tone_add(struct mbuf *mb, double f1, double f2, double amp,
+		    unsigned ms)
+{
+	const unsigned n = RING_SRATE * ms / 1000;
+	const unsigned edge = RING_SRATE / 100; /* 10 ms fade in/out */
+	unsigned i;
+	int err = 0;
+
+	for (i = 0; i < n && !err; i++) {
+		double t = (double)i / RING_SRATE, v = 0, env = 1;
+
+		if (f1 > 0) {
+			v = sin(2 * M_PI * f1 * t);
+			if (f2 > 0)
+				v = (v + sin(2 * M_PI * f2 * t)) / 2;
+			if (i < edge)
+				env = (double)i / edge;
+			else if (n - i < edge * 6)
+				env = (double)(n - i) / (edge * 6);
+		}
+
+		err = mbuf_write_u16(mb, (uint16_t)(int16_t)(v * env * amp
+							     * 32767));
+	}
+	return err;
+}
+
+
+static int ring_tones_make(void)
+{
+	int err = 0;
+
+	if (ring_tone && ring_wait_tone)
+		return 0;
+
+	ring_tone = mbuf_alloc(RING_SRATE * 2 * 4);
+	ring_wait_tone = mbuf_alloc(RING_SRATE * 2 * 4);
+	if (!ring_tone || !ring_wait_tone)
+		return ENOMEM;
+
+	/* ring: C5+E5 chord, twice, then a pause (3.2 s cycle) */
+	err |= tone_add(ring_tone, 523.25, 659.25, 0.30, 400);
+	err |= tone_add(ring_tone, 0, 0, 0, 200);
+	err |= tone_add(ring_tone, 523.25, 659.25, 0.30, 400);
+	err |= tone_add(ring_tone, 0, 0, 0, 2200);
+
+	/* call waiting: two short soft beeps every 3.4 s */
+	err |= tone_add(ring_wait_tone, 440, 0, 0.18, 150);
+	err |= tone_add(ring_wait_tone, 0, 0, 0, 100);
+	err |= tone_add(ring_wait_tone, 440, 0, 0.18, 150);
+	err |= tone_add(ring_wait_tone, 0, 0, 0, 3000);
+
+	ring_tone->pos = 0;
+	ring_wait_tone->pos = 0;
+	return err;
+}
+
+
+static void ring_stop(void)
+{
+	ring_play = mem_deref(ring_play);
+}
+
+
+static bool any_call_in(enum call_state st)
+{
+	struct le *le;
+
+	for (le = list_head(uag_list()); le; le = le->next) {
+		if (ua_find_call_state(le->data, st))
+			return true;
+	}
+	return false;
+}
+
+
+/* Start, switch or stop the ringtone to match the current calls. */
+static void ring_update_now(void *arg)
+{
+	const struct config *cfg = conf_config();
+	bool incoming, busy;
+	const char *mod, *dev;
+	int err;
+	(void)arg;
+
+	incoming = any_call_in(CALL_STATE_INCOMING);
+	busy = any_call_in(CALL_STATE_ESTABLISHED) ||
+	       any_call_in(CALL_STATE_EARLY) ||
+	       any_call_in(CALL_STATE_OUTGOING) ||
+	       any_call_in(CALL_STATE_RINGING);
+
+	if (!incoming) {
+		ring_stop();
+		return;
+	}
+	if (ring_play && ring_waiting == busy)
+		return; /* already playing the right one */
+
+	ring_stop();
+	if (ring_tones_make())
+		return;
+
+	mod = cfg->audio.alert_mod[0] ? cfg->audio.alert_mod
+				      : cfg->audio.play_mod;
+	dev = cfg->audio.alert_mod[0] ? cfg->audio.alert_dev
+				      : cfg->audio.play_dev;
+
+	err = play_tone(&ring_play, baresip_player(),
+			busy ? ring_wait_tone : ring_tone, RING_SRATE, 1,
+			-1, mod, dev);
+	if (err)
+		warning("sp_core: could not play ringtone (%m)\n", err);
+	ring_waiting = busy;
+}
+
+
+/* Re-evaluate after the event that triggered it has been handled. */
+static void ring_update(void)
+{
+	tmr_start(&ring_tmr, 1, ring_update_now, NULL);
+}
+
+
+static void ring_close(void)
+{
+	tmr_cancel(&ring_tmr);
+	ring_stop();
+	ring_tone = mem_deref(ring_tone);
+	ring_wait_tone = mem_deref(ring_wait_tone);
+}
+
+
 static void sip_trace(bool tx, enum sip_transp tp, const struct sa *src,
 		      const struct sa *dst, const uint8_t *pkt, size_t len,
 		      void *arg)
@@ -476,6 +630,18 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 
 	if (ev == BEVENT_CALL_TRANSFER)
 		follow_transfer(event);
+
+	switch (ev) {
+	case BEVENT_CALL_INCOMING:
+	case BEVENT_CALL_RINGING:
+	case BEVENT_CALL_PROGRESS:
+	case BEVENT_CALL_ESTABLISHED:
+	case BEVENT_CALL_CLOSED:
+		ring_update();
+		break;
+	default:
+		break;
+	}
 
 	if (!sp.cb)
 		return;
@@ -566,6 +732,7 @@ static int sip_thread(void *arg)
 	bevent_unregister(event_handler);
 	log_unregister_handler(&sp_log);
 	ka_close();
+	ring_close();
 
  fail:
 	sp.mq = mem_deref(sp.mq);
@@ -897,8 +1064,12 @@ static int do_answer(struct args *a)
 {
 	struct call *call = find_call(a->s1);
 
-	return call ? ua_answer(call_get_ua(call), call, VIDMODE_OFF)
-		    : ENOENT;
+	if (!call)
+		return ENOENT;
+
+	ring_stop();   /* free the speaker before the call audio starts */
+	ring_update();
+	return ua_answer(call_get_ua(call), call, VIDMODE_OFF);
 }
 
 
@@ -917,6 +1088,7 @@ static int do_hangup(struct args *a)
 		return ENOENT;
 
 	ua_hangup(call_get_ua(call), call, (uint16_t)a->i, NULL);
+	ring_update();
 	return 0;
 }
 
