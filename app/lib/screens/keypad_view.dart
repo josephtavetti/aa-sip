@@ -87,7 +87,8 @@ class KeypadViewState extends State<KeypadView> {
     return SafeArea(
       child: LayoutBuilder(builder: (context, box) {
         // fit the keypad to the window height
-        final keySize = ((box.maxHeight - 300) / 5.6).clamp(54.0, 78.0);
+        // the column is ~140 px of fixed content plus ~6.9 key heights
+        final keySize = ((box.maxHeight - 150) / 6.9).clamp(44.0, 78.0);
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),

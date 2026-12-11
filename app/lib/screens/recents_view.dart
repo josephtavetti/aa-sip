@@ -110,11 +110,10 @@ class _RecentsViewState extends State<RecentsView> {
               ),
               const Spacer(),
               if (all.isNotEmpty)
-                TextButton.icon(
+                IconButton(
+                  tooltip: 'Clear history',
                   onPressed: () => _confirmClear(engine),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                  label: const Text('Clear'),
-                  style: TextButton.styleFrom(foregroundColor: scheme.onSurfaceVariant),
+                  icon: Icon(Icons.delete_outline_rounded, color: scheme.onSurfaceVariant),
                 ),
             ]),
           ),

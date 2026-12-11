@@ -114,7 +114,7 @@ void main() {
         await t.pump(const Duration(milliseconds: 500));
         expect(find.text('Secure call'), findsOneWidget);
         if (state == CallState.established) {
-          await t.tap(find.text('Keypad'));
+          await t.tap(find.byIcon(Icons.dialpad_rounded));
           await t.pump(const Duration(milliseconds: 300));
           expect(find.text('Hide'), findsOneWidget);
         }
