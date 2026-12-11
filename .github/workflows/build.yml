@@ -91,8 +91,10 @@ jobs:
           }
           // settings-level only: some builds forbid project-level repositories
           beforeSettings { settings ->
-              prepend(settings.pluginManagement.repositories)
-              prepend(settings.dependencyResolutionManagement.repositories)
+              def plugins = settings.pluginManagement.repositories
+              prepend(plugins)
+              // a non-empty list replaces Gradle's default (the plugin portal): keep it
+              plugins.gradlePluginPortal()
           }
           GRADLE
       - name: Build APK (retries on network hiccups)
