@@ -1,0 +1,9 @@
+# App icon config for macos. Run from app/:
+#   dart run flutter_launcher_icons -f icons/macos.yaml
+flutter_launcher_icons:
+  image_path: "assets/branding/app_icon_1024.png"
+  android: false
+  ios: false
+  macos:
+    generate: true
+    image_path: "assets/branding/app_icon_1024.png"

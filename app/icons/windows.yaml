@@ -1,0 +1,10 @@
+# App icon config for windows. Run from app/:
+#   dart run flutter_launcher_icons -f icons/windows.yaml
+flutter_launcher_icons:
+  image_path: "assets/branding/app_icon_1024.png"
+  android: false
+  ios: false
+  windows:
+    generate: true
+    image_path: "assets/branding/app_icon_1024.png"
+    icon_size: 256

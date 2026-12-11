@@ -1,0 +1,7 @@
+# App icon config for ios. Run from app/:
+#   dart run flutter_launcher_icons -f icons/ios.yaml
+flutter_launcher_icons:
+  image_path: "assets/branding/app_icon_1024.png"
+  android: false
+  ios: true
+  remove_alpha_ios: true

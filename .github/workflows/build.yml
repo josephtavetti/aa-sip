@@ -64,7 +64,7 @@ jobs:
       - run: python3 scripts/setup_platforms.py
       - name: Generate app icons
         working-directory: app
-        run: dart run flutter_launcher_icons
+        run: dart run flutter_launcher_icons -f icons/android.yaml
       - name: Build native core (all ABIs)
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build_core.sh android
       - name: Build APK (retry once on network hiccups)
@@ -89,7 +89,7 @@ jobs:
       - run: python3 scripts/setup_platforms.py
       - name: Generate app icons
         working-directory: app
-        run: dart run flutter_launcher_icons
+        run: dart run flutter_launcher_icons -f icons/macos.yaml
       - name: Build native core (universal)
         run: scripts/build_core.sh macos
       - name: Build app
@@ -126,7 +126,7 @@ jobs:
       - run: python scripts/setup_platforms.py
       - name: Generate app icons
         working-directory: app
-        run: dart run flutter_launcher_icons
+        run: dart run flutter_launcher_icons -f icons/windows.yaml
       - name: Build native core
         shell: pwsh
         run: |
