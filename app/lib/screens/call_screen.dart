@@ -145,7 +145,11 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                       _topBar(secure: secure, via: via),
                       SizedBox(height: keypad ? 8 : (tall ? 40 : 16)),
                       if (!keypad) ...[
-                        _avatar(size: tall ? 120 : 96),
+                        Flexible(
+                          flex: 6,
+                          child: FittedBox(
+                              fit: BoxFit.scaleDown, child: _avatar(size: tall ? 120 : 96)),
+                        ),
                         const SizedBox(height: 24),
                       ],
                       Padding(
@@ -171,7 +175,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                       ],
                       const SizedBox(height: 10),
                       _statusText(),
-                      const Spacer(),
+                      const Spacer(flex: 1),
                       if (keypad) ...[
                         SizedBox(
                           height: 32,
@@ -180,14 +184,20 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                                   color: Colors.white, fontSize: 24, letterSpacing: 2)),
                         ),
                         const SizedBox(height: 8),
-                        Dialpad(
-                          onDark: true,
-                          keySize: tall ? 66 : 56,
-                          onKey: (k) {
-                            if (k == '+') return;
-                            engine.sendDtmf(call, k);
-                            setState(() => _dtmfSent += k);
-                          },
+                        Flexible(
+                          flex: 12,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Dialpad(
+                              onDark: true,
+                              keySize: tall ? 66 : 56,
+                              onKey: (k) {
+                                if (k == '+') return;
+                                engine.sendDtmf(call, k);
+                                setState(() => _dtmfSent += k);
+                              },
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 20),
                       ],

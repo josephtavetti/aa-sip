@@ -103,7 +103,7 @@ class KeypadViewState extends State<KeypadView> {
                     onChanged: (id) => setState(() => _accountId = id),
                   ),
                 ),
-                const Spacer(),
+                const Spacer(flex: 1),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: TextField(
@@ -142,37 +142,49 @@ class KeypadViewState extends State<KeypadView> {
                           style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
                       : null,
                 ),
-                Dialpad(onKey: _press, keySize: keySize),
-                SizedBox(height: keySize * 0.32),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(width: keySize * 1.36 + keySize * 0.36),
-                    CallActionButton(
-                      color: Brand.green,
-                      icon: Icons.call_rounded,
-                      size: keySize,
-                      tooltip: 'Call',
-                      onTap: hasNumber ? () => _dial(engine) : null,
-                    ),
-                    SizedBox(
-                      width: keySize * 1.36 + keySize * 0.36,
-                      child: AnimatedOpacity(
-                        opacity: hasNumber ? 1 : 0,
-                        duration: const Duration(milliseconds: 150),
-                        child: GestureDetector(
-                          onLongPress: hasNumber ? () => setNumber('') : null,
-                          child: IconButton(
-                            tooltip: 'Delete (hold to clear)',
-                            iconSize: 26,
-                            color: scheme.onSurfaceVariant,
-                            icon: const Icon(Icons.backspace_outlined),
-                            onPressed: hasNumber ? _backspace : null,
-                          ),
+                // shrinks to fit short windows instead of overflowing
+                Flexible(
+                  flex: 12,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Dialpad(onKey: _press, keySize: keySize),
+                        SizedBox(height: keySize * 0.32),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(width: keySize * 1.36 + keySize * 0.36),
+                            CallActionButton(
+                              color: Brand.green,
+                              icon: Icons.call_rounded,
+                              size: keySize,
+                              tooltip: 'Call',
+                              onTap: hasNumber ? () => _dial(engine) : null,
+                            ),
+                            SizedBox(
+                              width: keySize * 1.36 + keySize * 0.36,
+                              child: AnimatedOpacity(
+                                opacity: hasNumber ? 1 : 0,
+                                duration: const Duration(milliseconds: 150),
+                                child: GestureDetector(
+                                  onLongPress: hasNumber ? () => setNumber('') : null,
+                                  child: IconButton(
+                                    tooltip: 'Delete (hold to clear)',
+                                    iconSize: 26,
+                                    color: scheme.onSurfaceVariant,
+                                    icon: const Icon(Icons.backspace_outlined),
+                                    onPressed: hasNumber ? _backspace : null,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
                 SizedBox(height: keySize * 0.4),
               ],
