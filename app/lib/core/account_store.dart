@@ -9,6 +9,7 @@ class AccountStore {
   static const _kAccounts = 'accounts_v1';
   static const _kHistory = 'call_history_v1';
   static const _kDnd = 'dnd_v1';
+  static const _kTheme = 'theme_v1';
   static const _maxHistory = 200;
 
   // macOS: the default "data protection" keychain needs a keychain-access-
@@ -56,4 +57,11 @@ class AccountStore {
 
   Future<void> saveDnd(bool v) async =>
       (await SharedPreferences.getInstance()).setBool(_kDnd, v);
+
+  /// 'system', 'light' or 'dark'.
+  Future<String> loadTheme() async =>
+      (await SharedPreferences.getInstance()).getString(_kTheme) ?? 'system';
+
+  Future<void> saveTheme(String v) async =>
+      (await SharedPreferences.getInstance()).setString(_kTheme, v);
 }

@@ -122,14 +122,16 @@ class _HomeScreenState extends State<HomeScreen> {
           tooltip: 'More',
           icon: Icon(Icons.more_vert_rounded, color: scheme.onSurfaceVariant),
           onSelected: (v) => _menu(v, engine),
-          itemBuilder: (_) => const [
-            PopupMenuItem(
+          itemBuilder: (_) => [
+            _AppearanceEntry(engine: engine),
+            const PopupMenuDivider(),
+            const PopupMenuItem(
               value: 'log',
               child: ListTile(
                   leading: Icon(Icons.receipt_long_outlined), title: Text('SIP log'),
                   contentPadding: EdgeInsets.zero),
             ),
-            PopupMenuItem(
+            const PopupMenuItem(
               value: 'about',
               child: ListTile(
                   leading: Icon(Icons.info_outline), title: Text('About & licenses'),
@@ -254,6 +256,90 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+
+/// "Appearance: System / Light / Dark" row at the top of the ⋯ menu.
+class _AppearanceEntry extends PopupMenuEntry<String> {
+  const _AppearanceEntry({required this.engine});
+
+  final SoftphoneEngine engine;
+
+  @override
+  double get height => 104;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_AppearanceEntry> createState() => _AppearanceEntryState();
+}
+
+class _AppearanceEntryState extends State<_AppearanceEntry> {
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final current = widget.engine.themeMode;
+    Widget option(ThemeMode mode, IconData icon, String label) {
+      final on = current == mode;
+      return Expanded(
+        child: Material(
+          color: on ? scheme.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () {
+              widget.engine.setThemeMode(mode);
+              Navigator.of(context).pop();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 20, color: on ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
+                const SizedBox(height: 4),
+                Text(label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                      color: on ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                    )),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 252,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('APPEARANCE',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  color: scheme.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              option(ThemeMode.system, Icons.desktop_windows_outlined, 'System'),
+              const SizedBox(width: 4),
+              option(ThemeMode.light, Icons.light_mode_outlined, 'Light'),
+              const SizedBox(width: 4),
+              option(ThemeMode.dark, Icons.dark_mode_outlined, 'Dark'),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }

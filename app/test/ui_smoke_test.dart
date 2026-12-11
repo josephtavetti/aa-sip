@@ -122,4 +122,29 @@ void main() {
       });
     }
   }
+
+  testWidgets('appearance menu switches to dark mode', (t) async {
+    await _size(t, _phone);
+    final e = _engine();
+    await t.pumpWidget(ChangeNotifierProvider.value(
+      value: e,
+      child: Builder(
+        builder: (context) => MaterialApp(
+          theme: Brand.light(),
+          darkTheme: Brand.dark(),
+          themeMode: context.watch<SoftphoneEngine>().themeMode,
+          home: const HomeScreen(),
+        ),
+      ),
+    ));
+    await t.pump();
+    await t.tap(find.byTooltip('More'));
+    await t.pumpAndSettle();
+    expect(find.text('APPEARANCE'), findsOneWidget);
+    await t.tap(find.text('Dark'));
+    await t.pumpAndSettle();
+    expect(e.themeMode, ThemeMode.dark);
+    final ctx = t.element(find.byType(HomeScreen));
+    expect(Theme.of(ctx).brightness, Brightness.dark);
+  });
 }

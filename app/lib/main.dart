@@ -83,6 +83,7 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
       debugShowCheckedModeBanner: false,
       theme: Brand.light(),
       darkTheme: Brand.dark(),
+      themeMode: context.watch<SoftphoneEngine>().themeMode,
       home: const HomeScreen(),
     );
   }

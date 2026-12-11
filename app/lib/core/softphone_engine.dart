@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/account.dart';
@@ -47,6 +48,9 @@ class SoftphoneEngine extends ChangeNotifier {
   final List<CallRecord> history = [];
   bool dnd = false;
 
+  /// Light / dark / follow the system; chosen in the ⋯ menu.
+  ThemeMode themeMode = ThemeMode.system;
+
   /// Most recent call needing the user's attention (incoming or current).
   ActiveCall? get focusedCall {
     final ringing = calls.values.where((c) => c.state == CallState.incoming);
@@ -70,6 +74,7 @@ class SoftphoneEngine extends ChangeNotifier {
       ..clear()
       ..addAll(await _store.loadHistory());
     dnd = await _store.loadDnd();
+    themeMode = ThemeMode.values.asNameMap()[await _store.loadTheme()] ?? ThemeMode.system;
 
     try {
       // Throws if the native library is missing (see docs/PLATFORM_SETUP.md).
@@ -243,6 +248,13 @@ class SoftphoneEngine extends ChangeNotifier {
     if (_running) _sp.setDnd(value ? 1 : 0);
     await _store.saveDnd(value);
     notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    notifyListeners();
+    _log('Appearance: ${mode.name}');
+    await _store.saveTheme(mode.name);
   }
 
   // ---------------------------------------------------------------- calls
