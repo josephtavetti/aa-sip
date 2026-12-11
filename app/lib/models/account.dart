@@ -29,6 +29,7 @@ class SipAccount {
     this.stunServer = '',
     this.useIce = false,
     this.enabled = true,
+    this.dialCountryCode = '1',
   });
 
   final String id; // local UUID-ish key
@@ -43,6 +44,8 @@ class SipAccount {
   MediaEncryption mediaEncryption;
   String stunServer; // host[:port]
   bool useIce;
+  /// Country code added to numbers dialed without "+" (e.g. "1", "63").
+  String dialCountryCode;
   bool enabled;
 
   /// The canonical AOR baresip reports back, e.g. sip:alice@example.com
@@ -111,6 +114,7 @@ class SipAccount {
         'mediaEncryption': mediaEncryption.name,
         'stunServer': stunServer,
         'useIce': useIce,
+        'dialCountryCode': dialCountryCode,
         'enabled': enabled,
       };
 
@@ -128,6 +132,7 @@ class SipAccount {
             MediaEncryption.values.byName((j['mediaEncryption'] ?? 'none') as String),
         stunServer: (j['stunServer'] ?? '') as String,
         useIce: (j['useIce'] ?? false) as bool,
+        dialCountryCode: (j['dialCountryCode'] ?? '1') as String,
         enabled: (j['enabled'] ?? true) as bool,
       );
 

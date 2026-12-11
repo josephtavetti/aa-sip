@@ -16,7 +16,7 @@ class AccountEditScreen extends StatefulWidget {
 class _AccountEditScreenState extends State<AccountEditScreen> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _display, _user, _domain, _password,
-      _authUser, _port, _proxy, _stun, _regint;
+      _authUser, _port, _proxy, _stun, _regint, _cc;
   late SipTransport _transport;
   late MediaEncryption _enc;
   late bool _ice, _enabled;
@@ -36,6 +36,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
     _proxy = TextEditingController(text: a?.outboundProxy ?? '');
     _stun = TextEditingController(text: a?.stunServer ?? '');
     _regint = TextEditingController(text: (a?.registerIntervalSec ?? 600).toString());
+    _cc = TextEditingController(text: a?.dialCountryCode ?? '1');
     _transport = a?.transport ?? SipTransport.udp;
     _enc = a?.mediaEncryption ?? MediaEncryption.none;
     _ice = a?.useIce ?? false;
@@ -44,7 +45,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
 
   @override
   void dispose() {
-    for (final c in [_display, _user, _domain, _password, _authUser, _port, _proxy, _stun, _regint]) {
+    for (final c in [_display, _user, _domain, _password, _authUser, _port, _proxy, _stun, _regint, _cc]) {
       c.dispose();
     }
     super.dispose();
@@ -67,6 +68,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
       stunServer: _stun.text.trim(),
       useIce: _ice,
       enabled: _enabled,
+      dialCountryCode: _cc.text.trim().replaceAll('+', ''),
     );
     // Empty password field on edit = keep the stored password.
     var pw = _password.text.isEmpty && widget.existing != null ? null : _password.text;
@@ -189,6 +191,18 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
                   ],
                   selected: {_transport},
                   onSelectionChanged: (s) => setState(() => _transport = s.first),
+                ),
+                TextFormField(
+                  controller: _cc,
+                  decoration: const InputDecoration(
+                      labelText: 'Default country code',
+                      helperText: 'Added to numbers dialed without + (1 = US/Canada, 63 = Philippines)',
+                      prefixText: '+'),
+                  keyboardType: TextInputType.number,
+                  validator: (v) => (v == null || v.trim().isEmpty ||
+                          RegExp(r'^\+?[0-9]{1,3}$').hasMatch(v.trim()))
+                      ? null
+                      : '1–3 digits',
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

@@ -10,6 +10,7 @@ import '../models/account.dart';
 import '../models/call.dart';
 import 'account_store.dart';
 import 'app_log.dart';
+import 'phone_number.dart';
 import 'sp_bindings.dart';
 
 enum RegState { off, registering, registered, failed }
@@ -247,23 +248,13 @@ class SoftphoneEngine extends ChangeNotifier {
   // ---------------------------------------------------------------- calls
 
   /// Returns null on success, otherwise an error message for the UI.
-  /// Turns what the user typed into a valid SIP target. Phone numbers like
-  /// "+1 (647) 215-5895" become "+16472155895": spaces, brackets, dashes and
-  /// dots are not allowed in a SIP URI (Twilio silently drops such INVITEs).
-  /// SIP addresses (with "@" or "sip:") are only trimmed.
-  static String normalizeTarget(String input) {
-    final t = input.trim();
-    if (t.contains('@') || t.toLowerCase().startsWith('sip:') ||
-        t.toLowerCase().startsWith('sips:')) {
-      return t.replaceAll(RegExp(r'\s'), '');
-    }
-    final cleaned = t.replaceAll(RegExp(r'[\s()\-.\u00A0\u2010-\u2015/]'), '');
-    return cleaned;
-  }
+  /// See [normalizeDialString]; kept as a static for tests and callers.
+  static String normalizeTarget(String input, {String countryCode = ''}) =>
+      normalizeDialString(input, defaultCountryCode: countryCode);
 
   String? dial(SipAccount account, String target) {
     final typed = target;
-    target = normalizeTarget(target);
+    target = normalizeTarget(target, countryCode: account.dialCountryCode);
     if (target != typed.trim()) _log('Dial: normalized "$typed" -> "$target"');
     if (target.isEmpty) return 'Enter a number or SIP address';
     final id = calloc<Uint8>(256).cast<Utf8>();
@@ -326,7 +317,9 @@ class SoftphoneEngine extends ChangeNotifier {
       () => _withId(c.id, (p) => _sp.dtmf(p, digit.codeUnitAt(0))));
 
   String? transfer(ActiveCall c, String target) {
-    target = normalizeTarget(target);
+    final acc = accounts.where((a) => aorOf(a) == c.accountAor);
+    target = normalizeTarget(target,
+        countryCode: acc.isEmpty ? '' : acc.first.dialCountryCode);
     final rc = using((arena) => _sp.transfer(
         c.id.toNativeUtf8(allocator: arena),
         target.toNativeUtf8(allocator: arena)));

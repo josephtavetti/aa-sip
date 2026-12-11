@@ -63,6 +63,25 @@ void main() {
       expect(SoftphoneEngine.normalizeTarget('1001'), '1001');
       expect(SoftphoneEngine.normalizeTarget('*72#'), '*72#');
     });
+    test('any phone format becomes E.164 with a default country code', () {
+      String n(String s, [String cc = '1']) => SoftphoneEngine.normalizeTarget(s, countryCode: cc);
+      expect(n('+1(647) 215-5895'), '+16472155895');
+      expect(n('(647) 215-5895'), '+16472155895');
+      expect(n('647-215-5895'), '+16472155895');
+      expect(n('647.215.5895'), '+16472155895');
+      expect(n('1-647-215-5895'), '+16472155895');
+      expect(n('011 44 20 7946 0958'), '+442079460958');
+      expect(n('00 44 20 7946 0958'), '+442079460958');
+      expect(n('1-800-FLOWERS'), '+18003569377');
+      expect(n('0917 123 4567', '63'), '+639171234567');
+      expect(n('917 123 4567', '63'), '+639171234567');
+      expect(n('63 917 123 4567', '63'), '+639171234567');
+      expect(n('1001'), '1001');
+      expect(n('*72'), '*72');
+      expect(n('alice'), 'alice');
+      expect(n('jtorres2'), 'jtorres2');
+    });
+
     test('keeps SIP addresses intact', () {
       expect(SoftphoneEngine.normalizeTarget('sip:bob@example.com'), 'sip:bob@example.com');
       expect(SoftphoneEngine.normalizeTarget(' alice@pbx.example.com '), 'alice@pbx.example.com');
