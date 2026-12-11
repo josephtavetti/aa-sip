@@ -27,10 +27,27 @@ SERIAL = os.environ.get("CERT_SERIAL", "").strip().upper().lstrip("0")
 API = "https://api.appstoreconnect.apple.com"
 
 
+MODE = "team"  # "team" key (iss = issuer id) or "individual" key (sub = user)
+
+
 def token():
     now = int(time.time())
-    return jwt.encode({"iss": ISSUER, "iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"},
-                      KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+    claims = {"iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"}
+    if MODE == "team":
+        claims["iss"] = ISSUER
+    else:
+        claims["sub"] = "user"
+    return jwt.encode(claims, KEY, algorithm="ES256", headers={"kid": KEY_ID, "typ": "JWT"})
+
+
+def diagnose():
+    """Non-secret hints about why Apple rejects the key."""
+    import re
+    print("API key checks (no secret values shown):")
+    print(f"  key id: {len(KEY_ID)} characters"
+          f"{'' if re.fullmatch(r'[A-Z0-9]{10}', KEY_ID) else ' - expected 10 letters/digits'}")
+    print(f"  issuer id: {'looks like a UUID' if re.fullmatch(r'[0-9a-fA-F-]{36}', ISSUER) else 'does NOT look like a UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)'}")
+    print(f"  .p8 key: {'parsed OK' if 'BEGIN PRIVATE KEY' in KEY else 'missing BEGIN PRIVATE KEY header'}")
 
 
 def api(method, path, params=None, body=None):
@@ -44,6 +61,13 @@ def api(method, path, params=None, body=None):
             data = r.read()
             return json.loads(data) if data else {}
     except urllib.error.HTTPError as e:
+        global MODE
+        if e.code == 401 and MODE == "team":
+            MODE = "individual"   # maybe an Individual API key: try that once
+            print("team-key login rejected; trying as an individual key")
+            return api(method, path, params, body)
+        if e.code == 401:
+            diagnose()
         detail = e.read().decode(errors="replace")
         sys.exit(f"App Store Connect API {method} {path} failed: HTTP {e.code}\n{detail}\n"
                  + ("Hint: the API key needs the App Manager or Admin role with access to "
