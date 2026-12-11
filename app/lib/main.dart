@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'core/app_log.dart';
 import 'core/softphone_engine.dart';
 import 'screens/home_screen.dart';
+import 'theme/brand.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -77,13 +78,11 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF2D529F); // Avetti blue
     return MaterialApp(
       title: 'Avetti SIP',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
-      darkTheme: ThemeData(
-          colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
+      theme: Brand.light(),
+      darkTheme: Brand.dark(),
       home: const HomeScreen(),
     );
   }

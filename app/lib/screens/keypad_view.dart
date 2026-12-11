@@ -1,13 +1,21 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/softphone_engine.dart';
 import '../models/account.dart';
+import '../theme/brand.dart';
+import '../widgets/avatar.dart';
 import '../widgets/dialpad.dart';
 import '../widgets/reg_badge.dart';
 
 class KeypadView extends StatefulWidget {
-  const KeypadView({super.key});
+  const KeypadView({super.key, this.onAddAccount});
+
+  final VoidCallback? onAddAccount;
 
   @override
   State<KeypadView> createState() => KeypadViewState();
@@ -15,13 +23,29 @@ class KeypadView extends StatefulWidget {
 
 class KeypadViewState extends State<KeypadView> {
   final _number = TextEditingController();
+  final _focus = FocusNode();
   String? _accountId;
 
-  void setNumber(String n) => setState(() => _number.text = n);
+  static bool get _desktop =>
+      !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  void setNumber(String n) {
+    setState(() {
+      _number.text = n;
+      _number.selection = TextSelection.collapsed(offset: n.length);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _number.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
     _number.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -31,9 +55,16 @@ class KeypadViewState extends State<KeypadView> {
     return enabled.firstWhere((a) => a.id == _accountId, orElse: () => enabled.first);
   }
 
+  void _press(String k) => setNumber(_number.text + k);
+
+  void _backspace() {
+    final t = _number.text;
+    if (t.isNotEmpty) setNumber(t.substring(0, t.length - 1));
+  }
+
   void _dial(SoftphoneEngine engine) {
     final acc = _selected(engine);
-    if (acc == null) return;
+    if (acc == null || _number.text.trim().isEmpty) return;
     final err = engine.dial(acc, _number.text);
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -44,83 +75,234 @@ class KeypadViewState extends State<KeypadView> {
   Widget build(BuildContext context) {
     final engine = context.watch<SoftphoneEngine>();
     final acc = _selected(engine);
-    final enabled = engine.accounts.where((a) => a.enabled).toList();
+    final scheme = Theme.of(context).colorScheme;
 
-    if (acc == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32),
-          child: Text('Add a SIP account in the Accounts tab to start calling.',
-              textAlign: TextAlign.center),
-        ),
-      );
-    }
+    if (acc == null) return _NoAccount(onAdd: widget.onAddAccount);
+
+    final enabled = engine.accounts.where((a) => a.enabled).toList();
+    final hasNumber = _number.text.isNotEmpty;
+    final len = _number.text.length;
+    final numberSize = len <= 11 ? 36.0 : (len <= 15 ? 30.0 : (len <= 20 ? 24.0 : 20.0));
 
     return SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(
+      child: LayoutBuilder(builder: (context, box) {
+        // fit the keypad to the window height
+        final keySize = ((box.maxHeight - 300) / 5.6).clamp(54.0, 78.0);
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: _AccountCard(
+                    account: acc,
+                    status: engine.registrationOf(acc),
+                    choices: enabled,
+                    onChanged: (id) => setState(() => _accountId = id),
+                  ),
+                ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: TextField(
+                    controller: _number,
+                    focusNode: _focus,
+                    autofocus: _desktop,
+                    textAlign: TextAlign.center,
+                    // the on-screen keypad is the input on phones; still allows paste
+                    keyboardType: _desktop ? TextInputType.phone : TextInputType.none,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.deny(RegExp(r'[\n\r\t]')),
+                    ],
+                    style: TextStyle(
+                      fontSize: numberSize,
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: 1,
+                      color: scheme.onSurface,
+                    ),
+                    cursorColor: scheme.primary,
+                    decoration: InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      hintText: 'Enter a number or SIP address',
+                      hintStyle: TextStyle(
+                          fontSize: 17, color: scheme.onSurfaceVariant.withValues(alpha: 0.7)),
+                    ),
+                    onSubmitted: (_) => _dial(engine),
+                  ),
+                ),
+                SizedBox(
+                  height: keySize * 0.3 + 4,
+                  child: _desktop
+                      ? Text('Type on your keyboard and press Enter to call',
+                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
+                      : null,
+                ),
+                Dialpad(onKey: _press, keySize: keySize),
+                SizedBox(height: keySize * 0.32),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Expanded(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: acc.id,
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          for (final a in enabled)
-                            DropdownMenuItem(value: a.id, child: Text(a.label, overflow: TextOverflow.ellipsis)),
-                        ],
-                        onChanged: enabled.length < 2 ? null : (v) => setState(() => _accountId = v),
+                    SizedBox(width: keySize * 1.36 + keySize * 0.36),
+                    CallActionButton(
+                      color: Brand.green,
+                      icon: Icons.call_rounded,
+                      size: keySize,
+                      tooltip: 'Call',
+                      onTap: hasNumber ? () => _dial(engine) : null,
+                    ),
+                    SizedBox(
+                      width: keySize * 1.36 + keySize * 0.36,
+                      child: AnimatedOpacity(
+                        opacity: hasNumber ? 1 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        child: GestureDetector(
+                          onLongPress: hasNumber ? () => setNumber('') : null,
+                          child: IconButton(
+                            tooltip: 'Delete (hold to clear)',
+                            iconSize: 26,
+                            color: scheme.onSurfaceVariant,
+                            icon: const Icon(Icons.backspace_outlined),
+                            onPressed: hasNumber ? _backspace : null,
+                          ),
+                        ),
                       ),
                     ),
-                    RegBadge(status: engine.registrationOf(acc)),
                   ],
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                child: TextField(
-                  controller: _number,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    hintText: 'Number or SIP address',
-                    border: InputBorder.none,
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.backspace_outlined),
-                      onPressed: () {
-                        final t = _number.text;
-                        if (t.isNotEmpty) setNumber(t.substring(0, t.length - 1));
-                      },
-                    ),
-                  ),
-                  onSubmitted: (_) => _dial(engine),
+                SizedBox(height: keySize * 0.4),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({
+    required this.account,
+    required this.status,
+    required this.choices,
+    required this.onChanged,
+  });
+
+  final SipAccount account;
+  final RegStatus? status;
+  final List<SipAccount> choices;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = account.displayName.isNotEmpty ? account.displayName : account.username;
+    final secure = account.transport == SipTransport.tls &&
+        account.mediaEncryption != MediaEncryption.none;
+
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Row(children: [
+        Avatar(name: name, size: 38),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+              const SizedBox(height: 2),
+              Row(children: [
+                if (secure) ...[
+                  Icon(Icons.lock_rounded, size: 12, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 3),
+                ],
+                Flexible(
+                  child: Text('${account.username}@${account.domain}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 ),
-              ),
-              const Spacer(),
-              Dialpad(onKey: (k) => setNumber(_number.text + k)),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: 72,
-                height: 72,
-                child: FloatingActionButton(
-                  heroTag: 'dial',
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
-                  shape: const CircleBorder(),
-                  onPressed: () => _dial(engine),
-                  child: const Icon(Icons.call, size: 32),
-                ),
-              ),
-              const SizedBox(height: 24),
+              ]),
             ],
           ),
+        ),
+        const SizedBox(width: 8),
+        RegBadge(status: status),
+        if (choices.length > 1) ...[
+          const SizedBox(width: 4),
+          Icon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
+        ],
+      ]),
+    );
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: choices.length < 2
+          ? content
+          : PopupMenuButton<String>(
+              tooltip: 'Choose account',
+              onSelected: onChanged,
+              position: PopupMenuPosition.under,
+              itemBuilder: (_) => [
+                for (final a in choices)
+                  PopupMenuItem(
+                    value: a.id,
+                    child: Row(children: [
+                      Avatar(name: a.displayName.isNotEmpty ? a.displayName : a.username, size: 28),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(a.label, overflow: TextOverflow.ellipsis)),
+                      if (a.id == account.id)
+                        Icon(Icons.check_rounded, color: scheme.primary, size: 18),
+                    ]),
+                  ),
+              ],
+              child: content,
+            ),
+    );
+  }
+}
+
+class _NoAccount extends StatelessWidget {
+  const _NoAccount({this.onAdd});
+
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+              child: Icon(Icons.dialer_sip_rounded, size: 42, color: scheme.primary),
+            ),
+            const SizedBox(height: 20),
+            Text('Set up your SIP account',
+                style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text('Add your SIP account to start making and receiving calls.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant, height: 1.4)),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add account'),
+            ),
+          ]),
         ),
       ),
     );

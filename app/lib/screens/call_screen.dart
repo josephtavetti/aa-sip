@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/softphone_engine.dart';
+import '../models/account.dart';
 import '../models/call.dart';
+import '../theme/brand.dart';
+import '../widgets/avatar.dart';
 import '../widgets/dialpad.dart';
 
 /// Full-screen view for one call: incoming (answer/decline) or in progress.
@@ -17,11 +21,13 @@ class CallScreen extends StatefulWidget {
   State<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateMixin {
   Timer? _ticker;
   bool _showKeypad = false;
   String _dtmfSent = '';
   bool _closing = false;
+  late final AnimationController _pulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
 
   ActiveCall get call => widget.call;
 
@@ -36,25 +42,31 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _pulse.dispose();
     super.dispose();
   }
 
   void _closeSoon() {
     if (_closing) return;
     _closing = true;
-    Future.delayed(const Duration(milliseconds: 1200), () {
+    Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) Navigator.of(context).maybePop();
     });
   }
+
+  bool get _waiting =>
+      call.state == CallState.incoming ||
+      call.state == CallState.outgoing ||
+      call.state == CallState.ringing;
 
   String get _status => switch (call.state) {
         CallState.incoming => 'Incoming call',
         CallState.outgoing => 'Calling…',
         CallState.ringing => 'Ringing…',
-        CallState.established => call.remoteHold ? 'On hold by other party' : _timer(),
+        CallState.established => call.remoteHold ? 'On hold by the other party' : _timer(),
         CallState.onHold => 'On hold · ${_timer()}',
         CallState.closed => call.closeCode >= 400 && call.connectedAt == null
-            ? 'Call failed (${call.closeReason})'
+            ? 'Call failed · ${call.closeReason}'
             : 'Call ended',
       };
 
@@ -66,17 +78,26 @@ class _CallScreenState extends State<CallScreen> {
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
+  SipAccount? _account(SoftphoneEngine engine) {
+    for (final a in engine.accounts) {
+      if (engine.aorOf(a) == call.accountAor) return a;
+    }
+    return null;
+  }
+
   Future<void> _transfer(SoftphoneEngine engine) async {
     final ctl = TextEditingController();
     final target = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.phone_forwarded_rounded),
         title: const Text('Transfer call'),
         content: TextField(
           controller: ctl,
           autofocus: true,
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(hintText: 'Number or SIP address'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -94,106 +115,110 @@ class _CallScreenState extends State<CallScreen> {
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<SoftphoneEngine>();
-    final scheme = Theme.of(context).colorScheme;
     if (call.state == CallState.closed) _closeSoon();
+
+    if (_waiting && !_pulse.isAnimating) _pulse.repeat();
+    if (!_waiting && _pulse.isAnimating) _pulse.stop();
 
     final incoming = call.state == CallState.incoming;
     final active = call.state == CallState.established || call.state == CallState.onHold;
+    final keypad = _showKeypad && active;
+    final acc = _account(engine);
+    final secure = acc != null && acc.mediaEncryption != MediaEncryption.none;
+    final via = acc == null
+        ? ''
+        : (acc.displayName.isNotEmpty ? acc.displayName : acc.username);
 
     return PopScope(
       canPop: call.state == CallState.closed,
       child: Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                children: [
-                  const SizedBox(height: 48),
-                  CircleAvatar(
-                    radius: 44,
-                    backgroundColor: scheme.primaryContainer,
-                    child: Text(
-                      call.displayName.isEmpty ? '?' : call.displayName[0].toUpperCase(),
-                      style: Theme.of(context).textTheme.headlineLarge,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(call.displayName,
-                      style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
-                  const SizedBox(height: 4),
-                  Text(call.peerUri,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-                  const SizedBox(height: 12),
-                  Text(_status, style: Theme.of(context).textTheme.titleMedium),
-                  const Spacer(),
-                  if (_showKeypad && active) ...[
-                    Text(_dtmfSent, style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Dialpad(
-                      compact: true,
-                      onKey: (k) {
-                        if (k == '+') return;
-                        engine.sendDtmf(call, k);
-                        setState(() => _dtmfSent += k);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (active)
-                    Wrap(
-                      spacing: 20,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _ToggleButton(
-                          icon: call.muted ? Icons.mic_off : Icons.mic,
-                          label: 'Mute',
-                          active: call.muted,
-                          onTap: () => engine.toggleMute(call),
-                        ),
-                        _ToggleButton(
-                          icon: Icons.pause,
-                          label: 'Hold',
-                          active: call.localHold,
-                          onTap: () => engine.toggleHold(call),
-                        ),
-                        _ToggleButton(
-                          icon: Icons.dialpad,
-                          label: 'Keypad',
-                          active: _showKeypad,
-                          onTap: () => setState(() => _showKeypad = !_showKeypad),
-                        ),
-                        _ToggleButton(
-                          icon: Icons.phone_forwarded,
-                          label: 'Transfer',
-                          active: false,
-                          onTap: () => _transfer(engine),
-                        ),
+        backgroundColor: Brand.navy,
+        body: Container(
+          decoration: const BoxDecoration(gradient: Brand.callGradient),
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: LayoutBuilder(builder: (context, box) {
+                  final tall = box.maxHeight > 640;
+                  return Column(
+                    children: [
+                      _topBar(secure: secure, via: via),
+                      SizedBox(height: keypad ? 8 : (tall ? 40 : 16)),
+                      if (!keypad) ...[
+                        _avatar(size: tall ? 120 : 96),
+                        const SizedBox(height: 24),
                       ],
-                    ),
-                  const SizedBox(height: 32),
-                  if (call.state != CallState.closed)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _RoundAction(
-                          color: Colors.red,
-                          icon: Icons.call_end,
-                          label: incoming ? 'Decline' : 'End',
-                          onTap: () => engine.hangup(call),
-                        ),
-                        if (incoming)
-                          _RoundAction(
-                            color: Colors.green,
-                            icon: Icons.call,
-                            label: 'Answer',
-                            onTap: () => engine.answer(call),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Text(
+                          call.displayName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: keypad ? 22 : 30,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.2,
                           ),
+                        ),
+                      ),
+                      if (!keypad && call.displayName != _shortUri(call.peerUri)) ...[
+                        const SizedBox(height: 6),
+                        Text(_shortUri(call.peerUri),
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65), fontSize: 15)),
                       ],
-                    ),
-                  const SizedBox(height: 48),
-                ],
+                      const SizedBox(height: 10),
+                      _statusText(),
+                      const Spacer(),
+                      if (keypad) ...[
+                        SizedBox(
+                          height: 32,
+                          child: Text(_dtmfSent,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 24, letterSpacing: 2)),
+                        ),
+                        const SizedBox(height: 8),
+                        Dialpad(
+                          onDark: true,
+                          keySize: tall ? 66 : 56,
+                          onKey: (k) {
+                            if (k == '+') return;
+                            engine.sendDtmf(call, k);
+                            setState(() => _dtmfSent += k);
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                      if (active) _controls(engine, keypad),
+                      SizedBox(height: tall ? 36 : 20),
+                      if (call.state != CallState.closed)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            CallActionButton(
+                              color: Brand.red,
+                              icon: Icons.call_end_rounded,
+                              label: incoming ? 'Decline' : 'End',
+                              labelColor: Colors.white70,
+                              onTap: () => engine.hangup(call),
+                            ),
+                            if (incoming)
+                              CallActionButton(
+                                color: Brand.green,
+                                icon: Icons.call_rounded,
+                                label: 'Answer',
+                                labelColor: Colors.white70,
+                                onTap: () => engine.answer(call),
+                              ),
+                          ],
+                        ),
+                      SizedBox(height: tall ? 44 : 24),
+                    ],
+                  );
+                }),
               ),
             ),
           ),
@@ -201,10 +226,124 @@ class _CallScreenState extends State<CallScreen> {
       ),
     );
   }
+
+  static String _shortUri(String uri) =>
+      uri.replaceFirst(RegExp(r'^sips?:'), '').replaceFirst(RegExp(r';.*$'), '');
+
+  Widget _topBar({required bool secure, required String via}) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: Row(children: [
+          if (secure)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.lock_rounded, size: 13, color: Colors.white),
+                SizedBox(width: 5),
+                Text('Secure call',
+                    style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          const Spacer(),
+          if (via.isNotEmpty)
+            Flexible(
+              child: Text('via $via',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
+            ),
+        ]),
+      );
+
+  Widget _avatar({required double size}) {
+    final avatar = Avatar(name: call.displayName, size: size, onDark: true);
+    if (!_waiting) return avatar;
+    return SizedBox(
+      width: size * 1.7,
+      height: size * 1.7,
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (_, child) => Stack(alignment: Alignment.center, children: [
+          for (final offset in const [0.0, 0.5])
+            Builder(builder: (_) {
+              final t = (_pulse.value + offset) % 1.0;
+              return Container(
+                width: size * (1 + 0.7 * t),
+                height: size * (1 + 0.7 * t),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.14 * (1 - t)),
+                ),
+              );
+            }),
+          child!,
+        ]),
+        child: avatar,
+      ),
+    );
+  }
+
+  Widget _statusText() {
+    final failed = call.state == CallState.closed && call.closeCode >= 400 && call.connectedAt == null;
+    final timer = call.state == CallState.established && !call.remoteHold;
+    return Text(
+      _status,
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        color: failed ? const Color(0xFFFFB4B4) : Colors.white.withValues(alpha: 0.85),
+        fontSize: timer ? 18 : 16,
+        fontWeight: timer ? FontWeight.w500 : FontWeight.w400,
+        letterSpacing: timer ? 1 : 0.2,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+
+  Widget _controls(SoftphoneEngine engine, bool keypad) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _CallControl(
+            icon: call.muted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
+            label: call.muted ? 'Unmute' : 'Mute',
+            active: call.muted,
+            onTap: () => engine.toggleMute(call),
+          ),
+          _CallControl(
+            icon: Icons.dialpad_rounded,
+            label: keypad ? 'Hide' : 'Keypad',
+            active: keypad,
+            onTap: () => setState(() => _showKeypad = !_showKeypad),
+          ),
+          _CallControl(
+            icon: Icons.pause_rounded,
+            label: call.localHold ? 'Resume' : 'Hold',
+            active: call.localHold,
+            onTap: () => engine.toggleHold(call),
+          ),
+          _CallControl(
+            icon: Icons.phone_forwarded_rounded,
+            label: 'Transfer',
+            active: false,
+            onTap: () => _transfer(engine),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _ToggleButton extends StatelessWidget {
-  const _ToggleButton({required this.icon, required this.label, required this.active, required this.onTap});
+class _CallControl extends StatelessWidget {
+  const _CallControl({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
@@ -213,49 +352,26 @@ class _ToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      IconButton.filled(
-        iconSize: 28,
-        style: IconButton.styleFrom(
-          fixedSize: const Size(64, 64),
-          backgroundColor: active ? scheme.primary : scheme.surfaceContainerHighest,
-          foregroundColor: active ? scheme.onPrimary : scheme.onSurface,
-        ),
-        onPressed: onTap,
-        icon: Icon(icon),
-      ),
-      const SizedBox(height: 4),
-      Text(label, style: Theme.of(context).textTheme.labelMedium),
-    ]);
-  }
-}
-
-class _RoundAction extends StatelessWidget {
-  const _RoundAction({required this.color, required this.icon, required this.label, required this.onTap});
-
-  final Color color;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      SizedBox(
-        width: 72,
-        height: 72,
-        child: FloatingActionButton(
-          heroTag: label,
-          backgroundColor: color,
-          foregroundColor: Colors.white,
-          shape: const CircleBorder(),
-          onPressed: onTap,
-          child: Icon(icon, size: 32),
+      Material(
+        color: active ? Colors.white : Colors.white.withValues(alpha: 0.14),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 62,
+            height: 62,
+            child: Icon(icon, size: 27, color: active ? Brand.blue : Colors.white),
+          ),
         ),
       ),
-      const SizedBox(height: 6),
-      Text(label),
+      const SizedBox(height: 8),
+      Text(label,
+          style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.8),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500)),
     ]);
   }
 }

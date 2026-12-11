@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/softphone_engine.dart';
 import '../models/call.dart';
+import '../theme/brand.dart';
 import 'accounts_view.dart';
 import 'call_screen.dart';
 import 'keypad_view.dart';
@@ -11,6 +12,12 @@ import 'recents_view.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  /// Windows wider than this get a sidebar instead of a bottom bar.
+  static const wideBreakpoint = 760.0;
+
+  /// Windows wider than this also show recent calls beside the keypad.
+  static const panelBreakpoint = 1040.0;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -22,6 +29,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final _keypadKey = GlobalKey<KeypadViewState>();
 
   late final SoftphoneEngine _engine;
+
+  static const _destinations = [
+    (Icons.dialpad_rounded, Icons.dialpad_rounded, 'Keypad'),
+    (Icons.history_rounded, Icons.history_rounded, 'Recents'),
+    (Icons.account_circle_outlined, Icons.account_circle, 'Accounts'),
+  ];
 
   @override
   void initState() {
@@ -42,8 +55,16 @@ class _HomeScreenState extends State<HomeScreen> {
     if (call == null || call.id == _shownCallId || !mounted) return;
     _shownCallId = call.id;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => CallScreen(call: call),
+      await Navigator.of(context).push(PageRouteBuilder(
+        pageBuilder: (_, __, ___) => CallScreen(call: call),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.04), end: Offset.zero)
+                .animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+            child: child,
+          ),
+        ),
         fullscreenDialog: true,
       ));
       _shownCallId = null;
@@ -57,69 +78,182 @@ class _HomeScreenState extends State<HomeScreen> {
         .addPostFrameCallback((_) => _keypadKey.currentState?.setNumber(r.peerUri));
   }
 
+  void _openAccounts() => setState(() => _tab = 2);
+
+  void _menu(String v, SoftphoneEngine engine) {
+    if (v == 'log') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LogScreen()));
+    }
+    if (v == 'about') {
+      showAboutDialog(
+        context: context,
+        applicationName: 'Avetti SIP',
+        applicationIcon: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.asset('assets/branding/app_icon_1024.png', width: 56),
+        ),
+        applicationVersion: '0.1.0 (core ${engine.running ? engine.coreVersion : '-'})',
+        applicationLegalese: 'SIP engine: baresip and libre, BSD-3-Clause.\n'
+            'Audio codec: Opus, BSD-3-Clause. Encryption: OpenSSL, Apache-2.0.',
+      );
+    }
+  }
+
+  PreferredSizeWidget _appBar(BuildContext context, SoftphoneEngine engine) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    return AppBar(
+      toolbarHeight: 60,
+      titleSpacing: 20,
+      title: Image.asset(
+        dark ? 'assets/branding/avetti_sip_logo_white.png' : 'assets/branding/avetti_sip_logo.png',
+        height: 28,
+        semanticLabel: 'Avetti SIP',
+      ),
+      actions: [
+        IconButton(
+          tooltip: engine.dnd ? 'Do not disturb is on' : 'Do not disturb',
+          isSelected: engine.dnd,
+          icon: Icon(Icons.do_not_disturb_on_outlined, color: scheme.onSurfaceVariant),
+          selectedIcon: const Icon(Icons.do_not_disturb_on, color: Brand.red),
+          onPressed: () => engine.setDnd(!engine.dnd),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'More',
+          icon: Icon(Icons.more_vert_rounded, color: scheme.onSurfaceVariant),
+          onSelected: (v) => _menu(v, engine),
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'log',
+              child: ListTile(
+                  leading: Icon(Icons.receipt_long_outlined), title: Text('SIP log'),
+                  contentPadding: EdgeInsets.zero),
+            ),
+            PopupMenuItem(
+              value: 'about',
+              child: ListTile(
+                  leading: Icon(Icons.info_outline), title: Text('About & licenses'),
+                  contentPadding: EdgeInsets.zero),
+            ),
+          ],
+        ),
+        const SizedBox(width: 8),
+      ],
+    );
+  }
+
+  Widget _dndBanner(SoftphoneEngine engine) => Material(
+        color: Brand.red.withValues(alpha: 0.1),
+        child: InkWell(
+          onTap: () => engine.setDnd(false),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            child: Row(children: [
+              const Icon(Icons.do_not_disturb_on, color: Brand.red, size: 18),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text('Do not disturb is on. Incoming calls are declined.',
+                    style: TextStyle(fontWeight: FontWeight.w500)),
+              ),
+              Text('Turn off',
+                  style: TextStyle(
+                      color: Color.lerp(Brand.red, Colors.black, 0.15),
+                      fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<SoftphoneEngine>();
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= HomeScreen.wideBreakpoint;
+    final panel = width >= HomeScreen.panelBreakpoint;
+
     final views = [
-      KeypadView(key: _keypadKey),
+      KeypadView(key: _keypadKey, onAddAccount: _openAccounts),
       RecentsView(onRedial: _redial),
       const AccountsView(),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Image.asset(
-          Theme.of(context).brightness == Brightness.dark
-              ? 'assets/branding/avetti_sip_logo_white.png'
-              : 'assets/branding/avetti_sip_logo.png',
-          height: 34,
-          semanticLabel: 'Avetti SIP',
-        ),
-        actions: [
-          if (engine.dnd)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Chip(label: Text('Do not disturb'), visualDensity: VisualDensity.compact),
+    Widget body = engine.startError != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text('Could not start the SIP engine:\n${engine.startError}',
+                  textAlign: TextAlign.center),
             ),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'dnd') engine.setDnd(!engine.dnd);
-              if (v == 'log') {
-                Navigator.of(context)
-                    .push(MaterialPageRoute(builder: (_) => const LogScreen()));
-              }
-              if (v == 'about') {
-                showAboutDialog(
-                  context: context,
-                  applicationName: 'Avetti SIP',
-                  applicationIcon: Image.asset('assets/branding/app_icon_1024.png', width: 56),
-                  applicationVersion: '0.1.0 (core ${engine.coreVersion})',
-                  applicationLegalese:
-                      'SIP engine: baresip and libre, BSD-3-Clause.\n'
-                      'Audio codec: Opus, BSD-3-Clause.',
-                );
-              }
-            },
-            itemBuilder: (_) => [
-              CheckedPopupMenuItem(value: 'dnd', checked: engine.dnd, child: const Text('Do not disturb')),
-              const PopupMenuItem(value: 'log', child: Text('SIP log')),
-              const PopupMenuItem(value: 'about', child: Text('About & licenses')),
-            ],
+          )
+        : IndexedStack(index: _tab, children: views);
+
+    if (panel && engine.startError == null) {
+      body = Row(children: [
+        Expanded(child: body),
+        if (_tab == 0) ...[
+          const VerticalDivider(width: 1),
+          SizedBox(
+            width: 340,
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: RecentsView(
+                compact: true,
+                onRedial: _redial,
+                onSeeAll: () => setState(() => _tab = 1),
+              ),
+            ),
           ),
         ],
-      ),
-      body: engine.startError != null
-          ? Center(child: Text('Could not start the SIP engine:\n${engine.startError}', textAlign: TextAlign.center))
-          : IndexedStack(index: _tab, children: views),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dialpad), label: 'Keypad'),
-          NavigationDestination(icon: Icon(Icons.history), label: 'Recents'),
-          NavigationDestination(icon: Icon(Icons.manage_accounts_outlined), label: 'Accounts'),
-        ],
-      ),
+      ]);
+    }
+
+    body = Column(children: [
+      if (engine.dnd) _dndBanner(engine),
+      Expanded(child: body),
+    ]);
+
+    if (wide) {
+      body = Row(children: [
+        NavigationRail(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          labelType: NavigationRailLabelType.all,
+          minWidth: 88,
+          groupAlignment: -0.9,
+          destinations: [
+            for (final d in _destinations)
+              NavigationRailDestination(
+                icon: Icon(d.$1),
+                selectedIcon: Icon(d.$2),
+                label: Text(d.$3),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+              ),
+          ],
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(child: body),
+      ]);
+    }
+
+    return Scaffold(
+      appBar: _appBar(context, engine),
+      body: body,
+      bottomNavigationBar: wide
+          ? null
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _tab,
+                onDestinationSelected: (i) => setState(() => _tab = i),
+                destinations: [
+                  for (final d in _destinations)
+                    NavigationDestination(
+                        icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3),
+                ],
+              ),
+            ),
     );
   }
 }
