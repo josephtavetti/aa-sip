@@ -1,6 +1,6 @@
-# Avetti SIP (softphone)
+# Avetti Talk (softphone)
 
-Avetti SIP is a SIP softphone for **iOS, Android, Windows and macOS**, like Linphone but with
+Avetti Talk is a SIP softphone for **iOS, Android, Windows and macOS**, like Linphone but with
 **no GPL code**. Everything it ships is under BSD-3-Clause, MIT or Apache-2.0, so
 the app can stay closed-source.
 

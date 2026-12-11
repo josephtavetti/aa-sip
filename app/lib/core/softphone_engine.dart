@@ -86,7 +86,7 @@ class SoftphoneEngine extends ChangeNotifier {
     final cfg = await _buildConfig();
     final rc = using((arena) => _sp.start(
           cfg.toNativeUtf8(allocator: arena),
-          'AvettiSIP/0.1 (${Platform.operatingSystem})'
+          'AvettiTalk/0.1 (${Platform.operatingSystem})'
               .toNativeUtf8(allocator: arena),
           _callback!.nativeFunction,
         ));

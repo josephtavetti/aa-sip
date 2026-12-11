@@ -2,6 +2,8 @@ import sys, subprocess
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 SRC = sys.argv[1]; OUT = sys.argv[2]
+WORD = sys.argv[3] if len(sys.argv) > 3 else 'TALK'   # word under the AVETTI mark
+SLUG = WORD.lower()
 src = Image.open(SRC).convert('RGBA'); W, H = src.size
 a = np.asarray(src)
 dark = tuple(int(x) for x in a[1050, 400][:3]); blue = tuple(int(x) for x in a[50, 1500][:3])
@@ -16,17 +18,17 @@ def font(size):
 target_h = 1185 - 935
 size = 200
 while True:
-    f = font(size); l,t,r,b = f.getbbox("SIP")
+    f = font(size); l,t,r,b = f.getbbox(WORD)
     if b - t >= target_h: break
     size += 2
-f = font(size); l,t,r,b = f.getbbox("SIP")
+f = font(size); l,t,r,b = f.getbbox(WORD)
 tracking = 40
-widths = [f.getbbox(ch)[2]-f.getbbox(ch)[0] for ch in "SIP"]
+widths = [f.getbbox(ch)[2]-f.getbbox(ch)[0] for ch in WORD]
 text_w = sum(widths) + tracking*2
 x0 = W//2 - text_w//2; gap = 146
 
 def draw_word(d, x, ytop, color):
-    for ch, w in zip("SIP", widths):
+    for ch, w in zip(WORD, widths):
         cl,ct,cr,cb = f.getbbox(ch)
         d.text((x-cl, ytop-t), ch, font=f, fill=color+(255,)); x += w + tracking
 
@@ -47,10 +49,10 @@ def logo(color_dark):
     draw_word(d, x0, 935, color_dark)
     return out
 
-L = logo(dark); L.save(f'{OUT}/avetti_sip_logo.png')
-Lw = logo((255,255,255)); Lw.save(f'{OUT}/avetti_sip_logo_white.png')
+L = logo(dark); L.save(f'{OUT}/avetti_{SLUG}_logo.png')
+Lw = logo((255,255,255)); Lw.save(f'{OUT}/avetti_{SLUG}_logo_white.png')
 
-# --- square app icon: white rounded tile, AV≡TI mark + SIP -------------
+# --- square app icon: white rounded tile, AV≡TI mark + WORD -------------
 S = 1024
 icon = Image.new('RGBA', (S,S), (255,255,255,255))
 mark = top_mark(dark).crop((0,0,W,775))
@@ -58,16 +60,16 @@ mw = int(S*0.80); mh = int(mark.height*mw/mark.width)
 mark = mark.resize((mw, mh), Image.LANCZOS)
 fs = font(10); sz = 10
 while True:
-    fs = font(sz); bb = fs.getbbox("SIP")
+    fs = font(sz); bb = fs.getbbox(WORD)
     if bb[3]-bb[1] >= mh*0.62: break
     sz += 2
-bb = fs.getbbox("SIP")
+bb = fs.getbbox(WORD)
 gap_y = int(mh*0.30); total = mh + gap_y + (bb[3]-bb[1])
 y = (S - total)//2
 icon.alpha_composite(mark, ((S-mw)//2, y))
 d = ImageDraw.Draw(icon)
 sw = bb[2]-bb[0]
-d.text(((S-sw)//2 - bb[0], y+mh+gap_y-bb[1]), "SIP", font=fs, fill=blue+(255,))
+d.text(((S-sw)//2 - bb[0], y+mh+gap_y-bb[1]), WORD, font=fs, fill=blue+(255,))
 icon.save(f'{OUT}/app_icon_1024.png')                   # square, full-bleed
 # Android adaptive foreground: content inside the central 66% safe zone
 fg = Image.new('RGBA', (S,S), (0,0,0,0))

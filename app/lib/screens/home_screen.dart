@@ -87,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (v == 'about') {
       showAboutDialog(
         context: context,
-        applicationName: 'Avetti SIP',
+        applicationName: 'Avetti Talk',
         applicationIcon: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Image.asset('assets/branding/app_icon_1024.png', width: 56),
@@ -106,9 +106,9 @@ class _HomeScreenState extends State<HomeScreen> {
       toolbarHeight: 60,
       titleSpacing: 20,
       title: Image.asset(
-        dark ? 'assets/branding/avetti_sip_logo_white.png' : 'assets/branding/avetti_sip_logo.png',
+        dark ? 'assets/branding/avetti_talk_logo_white.png' : 'assets/branding/avetti_talk_logo.png',
         height: 28,
-        semanticLabel: 'Avetti SIP',
+        semanticLabel: 'Avetti Talk',
       ),
       actions: [
         IconButton(

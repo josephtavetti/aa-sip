@@ -48,7 +48,7 @@ def android_gradle(t: str) -> str:
     return t
 
 
-APP_NAME = "Avetti SIP"
+APP_NAME = "Avetti Talk"
 
 
 def android_label(t: str) -> str:
