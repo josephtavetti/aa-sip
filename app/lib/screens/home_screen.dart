@@ -68,7 +68,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Softphone'),
+        title: Image.asset(
+          Theme.of(context).brightness == Brightness.dark
+              ? 'assets/branding/avetti_sip_logo_white.png'
+              : 'assets/branding/avetti_sip_logo.png',
+          height: 34,
+          semanticLabel: 'Avetti SIP',
+        ),
         actions: [
           if (engine.dnd)
             const Padding(
@@ -85,7 +91,8 @@ class _HomeScreenState extends State<HomeScreen> {
               if (v == 'about') {
                 showAboutDialog(
                   context: context,
-                  applicationName: 'Softphone',
+                  applicationName: 'Avetti SIP',
+                  applicationIcon: Image.asset('assets/branding/app_icon_1024.png', width: 56),
                   applicationVersion: '0.1.0 (core ${engine.coreVersion})',
                   applicationLegalese:
                       'SIP engine: baresip and libre, BSD-3-Clause.\n'

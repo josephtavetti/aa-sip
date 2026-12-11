@@ -23,8 +23,27 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0           # BSD-3-Clause
+  flutter_launcher_icons: ^0.14.3 # MIT (generates app icons at build time)
 
 flutter:
   uses-material-design: true
   assets:
     - assets/THIRD_PARTY_NOTICES.md   # copy of /THIRD_PARTY_NOTICES.md
+    - assets/branding/
+
+# App icons for every platform (run: dart run flutter_launcher_icons)
+flutter_launcher_icons:
+  image_path: "assets/branding/app_icon_1024.png"
+  android: true
+  min_sdk_android: 28
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/branding/app_icon_foreground.png"
+  ios: true
+  remove_alpha_ios: true
+  macos:
+    generate: true
+    image_path: "assets/branding/app_icon_1024.png"
+  windows:
+    generate: true
+    image_path: "assets/branding/app_icon_1024.png"
+    icon_size: 256

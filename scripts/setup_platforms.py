@@ -48,7 +48,15 @@ def android_gradle(t: str) -> str:
     return t
 
 
+APP_NAME = "Avetti SIP"
+
+
+def android_label(t: str) -> str:
+    return re.sub(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', t, count=1)
+
+
 edit(APP / "android/app/src/main/AndroidManifest.xml", android_manifest)
+edit(APP / "android/app/src/main/AndroidManifest.xml", android_label)
 edit(APP / "android/app/build.gradle.kts", android_gradle)
 edit(APP / "android/app/build.gradle", android_gradle)
 
@@ -73,6 +81,29 @@ edit(APP / "ios/Runner/Info.plist", plist_add({
     "UIBackgroundModes": "<array>\n\t\t<string>audio</string>\n\t\t<string>voip</string>\n\t</array>",
 }))
 edit(APP / "macos/Runner/Info.plist", plist_add({"NSMicrophoneUsageDescription": MIC}))
+
+
+def plist_set_string(key: str, value: str):
+    def fn(t: str) -> str:
+        pat = re.compile(r"(<key>%s</key>\s*<string>)[^<]*(</string>)" % re.escape(key))
+        if pat.search(t):
+            return pat.sub(lambda m: m.group(1) + value + m.group(2), t)
+        i = t.rindex("</dict>")
+        return t[:i] + f"\t<key>{key}</key>\n\t<string>{value}</string>\n" + t[i:]
+    return fn
+
+
+edit(APP / "ios/Runner/Info.plist", plist_set_string("CFBundleDisplayName", APP_NAME))
+edit(APP / "ios/Runner/Info.plist", plist_set_string("CFBundleName", APP_NAME))
+# macOS: the .app bundle name comes from PRODUCT_NAME
+edit(APP / "macos/Runner/Configs/AppInfo.xcconfig",
+     lambda t: re.sub(r"PRODUCT_NAME = .*", f"PRODUCT_NAME = {APP_NAME}", t))
+# Windows: window title and version-resource names (exe stays softphone.exe)
+edit(APP / "windows/runner/main.cpp",
+     lambda t: re.sub(r'window\.Create\(L"[^"]*"', f'window.Create(L"{APP_NAME}"', t))
+edit(APP / "windows/runner/Runner.rc",
+     lambda t: re.sub(r'(VALUE "(?:FileDescription|ProductName)", )"[^"]*"',
+                      lambda m: m.group(1) + f'"{APP_NAME}"', t))
 
 ENTITLEMENTS = {
     "com.apple.security.network.client": "<true/>",

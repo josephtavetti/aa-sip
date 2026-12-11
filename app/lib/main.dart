@@ -16,7 +16,7 @@ Future<void> main() async {
 
   final log = AppLog.instance;
   await log.init();
-  log.add('=== Softphone 0.1.0 starting on ${Platform.operatingSystem} '
+  log.add('=== Avetti SIP 0.1.0 starting on ${Platform.operatingSystem} '
       '${Platform.operatingSystemVersion} (${Platform.localeName}) ===');
 
   // Capture Dart/Flutter errors into the log as well.
@@ -77,9 +77,9 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF1B6EF3);
+    const seed = Color(0xFF2D529F); // Avetti blue
     return MaterialApp(
-      title: 'Softphone',
+      title: 'Avetti SIP',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
       darkTheme: ThemeData(

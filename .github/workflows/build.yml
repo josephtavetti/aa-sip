@@ -62,6 +62,9 @@ jobs:
         working-directory: app
         run: flutter create --platforms=android --org com.yourcompany --project-name softphone .
       - run: python3 scripts/setup_platforms.py
+      - name: Generate app icons
+        working-directory: app
+        run: dart run flutter_launcher_icons
       - name: Build native core (all ABIs)
         run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" scripts/build_core.sh android
       - name: Build APK (retry once on network hiccups)
@@ -84,6 +87,9 @@ jobs:
         working-directory: app
         run: flutter create --platforms=macos --org com.yourcompany --project-name softphone .
       - run: python3 scripts/setup_platforms.py
+      - name: Generate app icons
+        working-directory: app
+        run: dart run flutter_launcher_icons
       - name: Build native core (universal)
         run: scripts/build_core.sh macos
       - name: Build app
@@ -118,6 +124,9 @@ jobs:
         working-directory: app
         run: flutter create --platforms=windows --org com.yourcompany --project-name softphone .
       - run: python scripts/setup_platforms.py
+      - name: Generate app icons
+        working-directory: app
+        run: dart run flutter_launcher_icons
       - name: Build native core
         shell: pwsh
         run: |
@@ -171,7 +180,7 @@ jobs:
             echo "main is now at ${HEAD::7}; skipping publish of ${GITHUB_SHA::7}"; exit 0
           fi
           TITLE="Latest build ($(date -u +%Y-%m-%d) · ${GITHUB_SHA::7})"
-          NOTES="Test builds from main @ ${GITHUB_SHA::7}. Android: install the .apk. macOS: unzip, then xattr -dr com.apple.quarantine softphone.app (or Open Anyway). Windows: unzip, run softphone.exe."
+          NOTES="Test builds from main @ ${GITHUB_SHA::7}. Android: install the .apk. macOS: unzip, then xattr -dr com.apple.quarantine \"Avetti SIP.app\" (or Open Anyway). Windows: unzip, run softphone.exe."
           retry() { for i in 1 2 3 4 5; do "$@" && return 0; echo "retry $i: $*"; sleep $((i*10)); done; return 1; }
           if gh release view latest-build >/dev/null 2>&1; then
             retry gh release upload latest-build out/* --clobber
