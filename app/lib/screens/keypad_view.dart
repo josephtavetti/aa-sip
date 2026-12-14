@@ -285,7 +285,7 @@ class _NoAccount extends StatelessWidget {
               width: 88,
               height: 88,
               decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
-              child: Icon(Icons.dialer_sip_rounded, size: 42, color: scheme.primary),
+              child: Icon(Icons.phone_in_talk_rounded, size: 42, color: scheme.primary),
             ),
             const SizedBox(height: 20),
             Text('Set up your SIP account',

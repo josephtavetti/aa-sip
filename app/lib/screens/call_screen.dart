@@ -275,13 +275,13 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                     style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
               ]),
             ),
-          const Spacer(),
-          if (via.isNotEmpty)
-            Flexible(
-              child: Text('via $via',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
-            ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(via.isEmpty ? '' : 'via $via',
+                textAlign: TextAlign.end,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12)),
+          ),
         ]),
       );
 

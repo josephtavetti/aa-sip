@@ -37,8 +37,9 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
     _stun = TextEditingController(text: a?.stunServer ?? '');
     _regint = TextEditingController(text: (a?.registerIntervalSec ?? 600).toString());
     _cc = TextEditingController(text: a?.dialCountryCode ?? '1');
-    _transport = a?.transport ?? SipTransport.udp;
-    _enc = a?.mediaEncryption ?? MediaEncryption.none;
+    // new accounts: secure by default (what Twilio with Secure Media needs)
+    _transport = a?.transport ?? SipTransport.tls;
+    _enc = a?.mediaEncryption ?? MediaEncryption.srtpMandatory;
     _ice = a?.useIce ?? false;
     _enabled = a?.enabled ?? true;
   }

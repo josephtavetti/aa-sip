@@ -24,6 +24,7 @@ class RegBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = status ?? const RegStatus(RegState.off);
     final (color, label) = styleOf(s);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final dot = Container(
       width: 8,
       height: 8,
@@ -46,7 +47,7 @@ class RegBadge extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: Color.lerp(color, Colors.black, 0.25),
+                      color: Color.lerp(color, dark ? Colors.white : Colors.black, dark ? 0.35 : 0.25),
                     )),
               ]),
             ),
