@@ -1,0 +1,2 @@
+tags:
+  screenshots: {}   # renders PNGs for review in CI: flutter test --tags screenshots --update-goldens

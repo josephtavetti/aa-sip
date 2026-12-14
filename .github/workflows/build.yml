@@ -48,7 +48,15 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test
+          flutter test --exclude-tags screenshots
+      - name: Render screenshots of every screen (for layout review)
+        working-directory: app
+        continue-on-error: true
+        run: |
+          export FLUTTER_ROOT="$(dirname "$(dirname "$(command -v flutter)")")"
+          ls "$FLUTTER_ROOT/bin/cache/artifacts/material_fonts" || true
+          flutter test --tags screenshots --update-goldens test/screenshots_test.dart || true
+          for f in test/shots/*.png; do echo "=== SHOT $(basename "$f")"; base64 -w0 "$f"; echo; done
       - run: python3 scripts/check_licenses.py   # now also checks Dart packages
 
   # ------------------------------------------------------------------ Android
