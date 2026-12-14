@@ -23,6 +23,13 @@ jobs:
       HAS_SIGNING: ${{ secrets.IOS_DIST_P12_BASE64 != '' && secrets.ASC_KEY_P8_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Use Xcode 26 (App Store Connect requires the iOS 26 SDK)
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$X" ] || { echo "::error::No Xcode 26 on this runner image"; exit 1; }
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Generate platform folder
