@@ -140,67 +140,60 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: LayoutBuilder(builder: (context, box) {
                   final tall = box.maxHeight > 640;
+                  final sub = _secondLine();
+                  // Caller info (or the in-call keypad) is centred in the space
+                  // above the buttons and scales down on short screens.
+                  final header = keypad
+                      ? Column(mainAxisSize: MainAxisSize.min, children: [
+                          _name(22),
+                          const SizedBox(height: 6),
+                          _statusText(),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 32,
+                            child: Text(_dtmfSent,
+                                style: const TextStyle(
+                                    color: Colors.white, fontSize: 24, letterSpacing: 2)),
+                          ),
+                          const SizedBox(height: 8),
+                          Dialpad(
+                            onDark: true,
+                            keySize: 66,
+                            onKey: (k) {
+                              if (k == '+') return;
+                              engine.sendDtmf(call, k);
+                              setState(() => _dtmfSent += k);
+                            },
+                          ),
+                        ])
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          _avatar(size: tall ? 120 : 104),
+                          const SizedBox(height: 24),
+                          _name(30),
+                          if (sub != null) ...[
+                            const SizedBox(height: 6),
+                            Text(sub,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.65), fontSize: 15)),
+                          ],
+                          const SizedBox(height: 10),
+                          _statusText(),
+                        ]);
                   return Column(
                     children: [
                       _topBar(secure: secure, via: via),
-                      SizedBox(height: keypad ? 8 : (tall ? 40 : 16)),
-                      if (!keypad) ...[
-                        Flexible(
-                          flex: 6,
-                          child: FittedBox(
-                              fit: BoxFit.scaleDown, child: _avatar(size: tall ? 120 : 96)),
-                        ),
-                        const SizedBox(height: 24),
-                      ],
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Text(
-                          call.displayName,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: keypad ? 22 : 30,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ),
-                      if (!keypad && call.displayName != _shortUri(call.peerUri)) ...[
-                        const SizedBox(height: 6),
-                        Text(_shortUri(call.peerUri),
-                            style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65), fontSize: 15)),
-                      ],
-                      const SizedBox(height: 10),
-                      _statusText(),
-                      const Spacer(flex: 1),
-                      if (keypad) ...[
-                        SizedBox(
-                          height: 32,
-                          child: Text(_dtmfSent,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 24, letterSpacing: 2)),
-                        ),
-                        const SizedBox(height: 8),
-                        Flexible(
-                          flex: 12,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Dialpad(
-                              onDark: true,
-                              keySize: tall ? 66 : 56,
-                              onKey: (k) {
-                                if (k == '+') return;
-                                engine.sendDtmf(call, k);
-                                setState(() => _dtmfSent += k);
-                              },
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(width: box.maxWidth, child: header),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
-                      ],
+                      ),
                       if (active) _controls(engine, keypad),
                       SizedBox(height: tall ? 36 : 20),
                       if (call.state != CallState.closed)
@@ -234,6 +227,32 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
         ),
       ),
     );
+  }
+
+  Widget _name(double size) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Text(
+          call.displayName,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
+          ),
+        ),
+      );
+
+  /// Number / address under the name, without the server part for phone
+  /// numbers and our own SIP domain; null when it would repeat the name.
+  String? _secondLine() {
+    final full = _shortUri(call.peerUri);
+    final at = full.indexOf('@');
+    final user = at > 0 ? full.substring(0, at) : full;
+    final shown = RegExp(r'^\+?[0-9*#]+$').hasMatch(user) ? user : full;
+    return shown == call.displayName ? null : shown;
   }
 
   static String _shortUri(String uri) =>

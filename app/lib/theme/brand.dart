@@ -100,10 +100,10 @@ class Brand {
         indicatorColor: scheme.primaryContainer,
         selectedIconTheme: IconThemeData(color: scheme.primary),
         unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
-        selectedLabelTextStyle:
-            TextStyle(color: scheme.primary, fontWeight: FontWeight.w600, fontSize: 12),
-        unselectedLabelTextStyle:
-            TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500, fontSize: 12),
+        selectedLabelTextStyle: text.labelMedium
+            ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600, fontSize: 12),
+        unselectedLabelTextStyle: text.labelMedium
+            ?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500, fontSize: 12),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

@@ -34,6 +34,10 @@ class Notice {
       out.add(Notice(name == 'Opus' ? 'Opus audio codec' : name, version,
           _licenseName(lic.split(' ').first), src, body));
     }
+    // main components first
+    const order = ['baresip', 'libre', 'Opus audio codec', 'OpenSSL'];
+    int rank(Notice n) => order.contains(n.name) ? order.indexOf(n.name) : order.length;
+    out.sort((a, b) => rank(a).compareTo(rank(b)));
     return out;
   }
 }
@@ -85,7 +89,7 @@ class AboutScreen extends StatelessWidget {
               const SizedBox(height: 40),
               Text(
                 '© 2026 Avetti.com Corporation\n'
-                'Avetti Talk uses open-source software. See Open-source licenses.',
+                'Avetti Talk uses open-source software.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, height: 1.5, color: scheme.onSurfaceVariant),
               ),

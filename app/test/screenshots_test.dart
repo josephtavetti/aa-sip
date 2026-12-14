@@ -90,10 +90,14 @@ const desktop = Size(1100, 720);
 
 Future<void> shot(WidgetTester t, String name, Size size, Widget Function() build,
     {bool dark = false, Future<void> Function(WidgetTester)? before}) async {
+  debugDisableShadows = false; // real shadows in the pictures
+  addTearDown(() => debugDisableShadows = true);
   t.view.devicePixelRatio = size == phone ? 2.0 : 1.25;
   t.view.physicalSize = size * t.view.devicePixelRatio;
   addTearDown(t.view.reset);
   await t.pumpWidget(build());
+  // let asset images (logo) load
+  await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
   await t.pump(const Duration(milliseconds: 300));
   if (before != null) await before(t);
   await t.pump(const Duration(milliseconds: 400));
@@ -118,10 +122,7 @@ ActiveCall _call(SoftphoneEngine e, CallState s) {
 }
 
 void main() {
-  setUpAll(() async {
-    debugDisableShadows = false;
-    await _loadFonts();
-  });
+  setUpAll(_loadFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final dark in [false, true]) {
@@ -150,6 +151,8 @@ void main() {
           () => _app(e, AccountEditScreen(existing: e.accounts.first), dark));
       await shot(t, '06_account_edit_advanced_phone_$m', phone,
           () => _app(e, AccountEditScreen(existing: e.accounts.first), dark), before: (t) async {
+        await t.scrollUntilVisible(find.text('Advanced'), 300,
+            scrollable: find.byType(Scrollable).first);
         await t.tap(find.text('Advanced'));
         await t.pumpAndSettle();
         await t.drag(find.byType(ListView).first, const Offset(0, -500));

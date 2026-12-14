@@ -303,7 +303,7 @@ class _AccountEditScreenState extends State<AccountEditScreen> {
                         ? null
                         : '1–3 digits',
                   ),
-                  _switchRow('Account enabled', 'Turn off to stop signing in without deleting it',
+                  _switchRow('Account enabled', 'Turn off to stop signing in',
                       _enabled, (v) => setState(() => _enabled = v)),
                 ]),
                 Padding(
