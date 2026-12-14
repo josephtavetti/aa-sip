@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/softphone_engine.dart';
 import '../models/call.dart';
 import '../theme/brand.dart';
+import 'about_screen.dart';
 import 'accounts_view.dart';
 import 'call_screen.dart';
 import 'keypad_view.dart';
@@ -85,17 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LogScreen()));
     }
     if (v == 'about') {
-      showAboutDialog(
-        context: context,
-        applicationName: 'Avetti Talk',
-        applicationIcon: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.asset('assets/branding/app_icon_1024.png', width: 56),
-        ),
-        applicationVersion: '0.1.0 (core ${engine.running ? engine.coreVersion : '-'})',
-        applicationLegalese: 'SIP engine: baresip and libre, BSD-3-Clause.\n'
-            'Audio codec: Opus, BSD-3-Clause. Encryption: OpenSSL, Apache-2.0.',
-      );
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => AboutScreen(coreVersion: engine.running ? engine.coreVersion : '-')));
     }
   }
 
@@ -134,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const PopupMenuItem(
               value: 'about',
               child: ListTile(
-                  leading: Icon(Icons.info_outline), title: Text('About & licenses'),
+                  leading: Icon(Icons.info_outline), title: Text('About Avetti Talk'),
                   contentPadding: EdgeInsets.zero),
             ),
           ],

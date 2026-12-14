@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:softphone/core/softphone_engine.dart';
 import 'package:softphone/models/account.dart';
 import 'package:softphone/models/call.dart';
+import 'package:softphone/screens/about_screen.dart';
 import 'package:softphone/screens/call_screen.dart';
 import 'package:softphone/screens/home_screen.dart';
 import 'package:softphone/theme/brand.dart';
@@ -146,5 +147,19 @@ void main() {
     expect(e.themeMode, ThemeMode.dark);
     final ctx = t.element(find.byType(HomeScreen));
     expect(Theme.of(ctx).brightness, Brightness.dark);
+  });
+
+  testWidgets('about and open-source license screens', (t) async {
+    await _size(t, _phone);
+    await t.pumpWidget(_app(_engine(), const AboutScreen(coreVersion: '0.1.0')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Open-source licenses'));
+    await t.pumpAndSettle();
+    for (final name in ['baresip', 'libre', 'Opus audio codec', 'OpenSSL']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    await t.tap(find.text('baresip'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Redistribution and use'), findsOneWidget);
   });
 }
