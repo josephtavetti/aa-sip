@@ -32,7 +32,7 @@ MODE = "team"  # "team" key (iss = issuer id) or "individual" key (sub = user)
 
 def token():
     now = int(time.time())
-    claims = {"iat": now, "exp": now + 1200, "aud": "appstoreconnect-v1"}
+    claims = {"iat": now - 30, "exp": now + 600, "aud": "appstoreconnect-v1"}  # Apple: under 20 min
     if MODE == "team":
         claims["iss"] = ISSUER
     else:
