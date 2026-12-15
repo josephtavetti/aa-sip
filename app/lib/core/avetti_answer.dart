@@ -77,14 +77,20 @@ class PingResult {
 
   bool get ok => error == null;
 
-  /// Message for the sign-in screen.
+  /// Message for the sign-in screen, with what the server sent back.
   String get message => switch (error) {
+        PingError.notAnAvettiServer || PingError.serverError when detail != null =>
+          '$_base\n\nServer reply: $detail',
+        _ => _base,
+      };
+
+  String get _base => switch (error) {
         null => 'Connected',
         PingError.invalidKey =>
           'This API key isn\'t valid for this server. Check that it was created on the same server and hasn\'t been revoked.',
         PingError.rateLimited => 'Too many attempts. Wait a minute and try again.',
         PingError.notAnAvettiServer =>
-          'This server didn\'t answer like an Avetti Answer server. Check the address.',
+          'The server answered, but not with the softphone API. Check the address, and that /api/softphone/v1/ping is deployed on this server.',
         PingError.serverError => 'The server had a problem. Try again in a moment.',
         PingError.network => 'Can\'t reach the server. Check the address and your internet connection.',
         PingError.tls => 'The server\'s security certificate isn\'t valid, so Avetti Talk won\'t connect to it.',
@@ -117,15 +123,21 @@ class AvettiAnswerClient {
       final body = await res.transform(utf8.decoder).join().timeout(timeout);
       switch (res.statusCode) {
         case 200:
+          final ctype = res.headers.contentType?.mimeType ?? '';
+          final Object? j;
           try {
-            final j = jsonDecode(body) as Map<String, dynamic>;
-            String? name(Object? o) => o is Map ? o['name'] as String? : null;
-            if (j['user'] is! Map) throw const FormatException('no user');
-            return PingResult.ok(
-                userName: name(j['user']), orgName: name(j['org']), keyLabel: j['key_label'] as String?);
-          } catch (e) {
-            return PingResult.failed(PingError.notAnAvettiServer, '200 but unexpected body: $e');
+            j = jsonDecode(body);
+          } catch (_) {
+            return PingResult.failed(PingError.notAnAvettiServer,
+                'HTTP 200 but not JSON (${ctype.isEmpty ? 'no content type' : ctype}): ${_snippet(body)}');
           }
+          // Only "200 + JSON" is required; names are shown when present.
+          String? name(Object? o) => o is Map && o['name'] is String ? o['name'] as String : null;
+          final m = j is Map ? j : const {};
+          return PingResult.ok(
+              userName: name(m['user']),
+              orgName: name(m['org']),
+              keyLabel: m['key_label'] is String ? m['key_label'] as String : null);
         case 401:
         case 403:
           return PingResult.failed(PingError.invalidKey, 'HTTP ${res.statusCode}');
@@ -133,9 +145,12 @@ class AvettiAnswerClient {
           return const PingResult.failed(PingError.rateLimited, 'HTTP 429');
         default:
           if (res.statusCode >= 500) {
-            return PingResult.failed(PingError.serverError, 'HTTP ${res.statusCode}');
+            return PingResult.failed(
+                PingError.serverError, 'HTTP ${res.statusCode}: ${_snippet(body)}');
           }
-          return PingResult.failed(PingError.notAnAvettiServer, 'HTTP ${res.statusCode}');
+          final loc = res.headers.value(HttpHeaders.locationHeader);
+          return PingResult.failed(PingError.notAnAvettiServer,
+              'HTTP ${res.statusCode}${loc != null ? ' redirect to $loc' : ''}: ${_snippet(body)}');
       }
     } on TimeoutException {
       return const PingResult.failed(PingError.timeout);
@@ -151,6 +166,11 @@ class AvettiAnswerClient {
       client.close(force: true);
     }
   }
+}
+
+String _snippet(String body) {
+  final one = body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return one.isEmpty ? '(empty body)' : (one.length > 160 ? '${one.substring(0, 160)}…' : one);
 }
 
 // ------------------------------------------------------------------ storage

@@ -130,9 +130,17 @@ void main() {
       status = 503;
       expect((await client().ping(host, goodKey)).error, PingError.serverError);
     });
-    test('a web page instead of the API is not an Avetti server', () async {
-      body = '<html>hello</html>';
-      expect((await client().ping(host, goodKey)).error, PingError.notAnAvettiServer);
+    test('any JSON 200 is accepted; names are optional', () async {
+      body = '{"ok": true}';
+      final r = await client().ping(host, goodKey);
+      expect(r.ok, isTrue);
+      expect(r.userName, isNull);
+    });
+    test('a web page instead of the API is not an Avetti server, and says what came back', () async {
+      body = '<html><title>My App</title></html>';
+      final r = await client().ping(host, goodKey);
+      expect(r.error, PingError.notAnAvettiServer);
+      expect(r.message, contains('<title>My App</title>'));
       status = 404;
       expect((await client().ping(host, goodKey)).error, PingError.notAnAvettiServer);
     });

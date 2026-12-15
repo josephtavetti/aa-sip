@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/avetti_answer.dart';
 import '../theme/brand.dart';
+import 'log_screen.dart';
 
 /// First screen: the app stays here until the Avetti Answer server accepts
 /// the API key.
@@ -178,7 +179,7 @@ class _SignInScreenState extends State<SignInScreen> {
                           children: [
                             const Icon(Icons.error_outline_rounded, color: Brand.red, size: 20),
                             const SizedBox(width: 10),
-                            Expanded(child: Text(_error!, style: theme.textTheme.bodyMedium)),
+                            Expanded(child: SelectableText(_error!, style: theme.textTheme.bodyMedium)),
                           ],
                         ),
                       ),
@@ -202,6 +203,15 @@ class _SignInScreenState extends State<SignInScreen> {
                                 ],
                               )
                             : const Text('Sign in'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('View log'),
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const LogScreen())),
                       ),
                     ),
                   ],
