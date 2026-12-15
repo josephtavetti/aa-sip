@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/avetti_answer.dart';
+
 import '../core/softphone_engine.dart';
 import '../models/call.dart';
 import '../theme/brand.dart';
@@ -85,13 +87,33 @@ class _HomeScreenState extends State<HomeScreen> {
     if (v == 'log') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LogScreen()));
     }
+    if (v == 'signout') _confirmSignOut();
     if (v == 'about') {
       Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => AboutScreen(coreVersion: engine.running ? engine.coreVersion : '-')));
     }
   }
 
+  Future<void> _confirmSignOut() async {
+    final auth = Provider.of<AvettiAuth?>(context, listen: false);
+    if (auth == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+            'Avetti Talk will stop receiving calls until you sign in again with an API key.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (ok == true) await auth.signOut();
+  }
+
   PreferredSizeWidget _appBar(BuildContext context, SoftphoneEngine engine) {
+    final auth = Provider.of<AvettiAuth?>(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
     return AppBar(
@@ -114,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
           tooltip: 'More',
           icon: Icon(Icons.more_vert_rounded, color: scheme.onSurfaceVariant),
           onSelected: (v) => _menu(v, engine),
+          // (auth is null in tests that show this screen on its own)
           itemBuilder: (_) => [
             _AppearanceEntry(engine: engine),
             const PopupMenuDivider(),
@@ -129,6 +152,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   leading: Icon(Icons.info_outline), title: Text('About Avetti Talk'),
                   contentPadding: EdgeInsets.zero),
             ),
+            if (auth != null && auth.signedIn) ...[
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'signout',
+                child: ListTile(
+                    leading: const Icon(Icons.logout_rounded),
+                    title: const Text('Sign out'),
+                    subtitle: Text(auth.displayName ?? auth.server ?? '',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    contentPadding: EdgeInsets.zero),
+              ),
+            ],
           ],
         ),
         const SizedBox(width: 8),

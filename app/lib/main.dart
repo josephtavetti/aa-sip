@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
@@ -8,9 +9,11 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import 'core/app_log.dart';
+import 'core/avetti_answer.dart';
 import 'core/call_alerts.dart';
 import 'core/softphone_engine.dart';
 import 'screens/home_screen.dart';
+import 'screens/sign_in_screen.dart';
 import 'theme/brand.dart';
 
 Future<void> main() async {
@@ -50,14 +53,29 @@ Future<void> main() async {
     log.add('Notification permission: $n');
   }
 
+  // Avetti Answer sign-in: nothing but the sign-in screen until the server
+  // accepts the API key. SIP only starts once signed in.
+  final auth = AvettiAuth();
+  await auth.load();
+
   final engine = SoftphoneEngine();
-  await engine.start();
+  await engine.loadAppearance();
+  if (auth.signedIn) {
+    await engine.start();
+    unawaited(auth.recheck());
+  }
 
   // ring/notify about incoming calls while the app is in the background
   callAlerts = CallAlerts(engine);
   await callAlerts!.init();
 
-  runApp(ChangeNotifierProvider.value(value: engine, child: const SoftphoneApp()));
+  runApp(MultiProvider(
+    providers: [
+      ChangeNotifierProvider.value(value: engine),
+      ChangeNotifierProvider.value(value: auth),
+    ],
+    child: const SoftphoneApp(),
+  ));
 }
 
 class SoftphoneApp extends StatefulWidget {
@@ -70,21 +88,37 @@ class SoftphoneApp extends StatefulWidget {
 CallAlerts? callAlerts;
 
 class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver {
+  late final AvettiAuth _auth;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _auth = context.read<AvettiAuth>()..addListener(_authChanged);
   }
 
   @override
   void dispose() {
+    _auth.removeListener(_authChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Start SIP after signing in; stop it after signing out.
+  void _authChanged() {
+    final engine = context.read<SoftphoneEngine>();
+    if (_auth.signedIn && !engine.running) {
+      engine.start();
+    } else if (!_auth.signedIn && engine.running) {
+      AppLog.instance.add('Stopping SIP after sign-out');
+      engine.shutdown();
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     callAlerts?.setForeground(state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) _auth.recheck();
     if (state == AppLifecycleState.detached) {
       context.read<SoftphoneEngine>().shutdown();
     }
@@ -98,7 +132,7 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
       theme: Brand.light(),
       darkTheme: Brand.dark(),
       themeMode: context.watch<SoftphoneEngine>().themeMode,
-      home: const HomeScreen(),
+      home: context.watch<AvettiAuth>().signedIn ? const HomeScreen() : const SignInScreen(),
     );
   }
 }

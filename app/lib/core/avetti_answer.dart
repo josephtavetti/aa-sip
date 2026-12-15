@@ -1,0 +1,287 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app_log.dart';
+
+/// Sign-in to an Avetti Answer server (dev or prod) with an API key.
+///
+/// The server address and the key are checked by the backend's
+/// `GET /api/softphone/v1/ping`; the app stays on the sign-in screen until
+/// that answers 200. The key itself is kept only in the Keychain / Keystore
+/// and is never logged (only its first 12 characters).
+
+// ------------------------------------------------------------------ input
+
+/// Turns what the user typed into `host[:port]`, or throws [FormatException]
+/// with a message for the user. Accepts "app.example.com",
+/// "https://app.example.com/", "https://app.example.com/some/page".
+String normalizeServer(String input) {
+  var s = input.trim();
+  if (s.isEmpty) throw const FormatException('Enter the server address.');
+  final lower = s.toLowerCase();
+  if (lower.startsWith('http://')) {
+    throw const FormatException('The server must use https://.');
+  }
+  if (!lower.startsWith('https://')) s = 'https://$s';
+  final Uri uri;
+  try {
+    uri = Uri.parse(s);
+  } on FormatException {
+    throw const FormatException('That doesn\'t look like a server address.');
+  }
+  final host = uri.host.toLowerCase();
+  final validHost = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$');
+  if (host.isEmpty || !validHost.hasMatch(host) || uri.userInfo.isNotEmpty) {
+    throw const FormatException('That doesn\'t look like a server address.');
+  }
+  return uri.hasPort && uri.port != 443 ? '$host:${uri.port}' : host;
+}
+
+/// Removes spaces and line breaks picked up when copying, or throws
+/// [FormatException]. Keys look like `avt_live_…` / `avt_test_…`.
+String normalizeApiKey(String input) {
+  final k = input.replaceAll(RegExp(r'\s'), '');
+  if (k.isEmpty) throw const FormatException('Enter your API key.');
+  if (!k.startsWith('avt_') || k.length < 20) {
+    throw const FormatException(
+        'That isn\'t an Avetti Answer API key. Keys start with avt_.');
+  }
+  return k;
+}
+
+/// What may appear in logs instead of the key.
+String keyPrefix(String key) =>
+    key.length <= 12 ? '${key.substring(0, key.length < 4 ? key.length : 4)}…' : '${key.substring(0, 12)}…';
+
+// ------------------------------------------------------------------ client
+
+enum PingError { invalidKey, rateLimited, notAnAvettiServer, serverError, network, tls, timeout }
+
+class PingResult {
+  const PingResult.ok({this.userName, this.orgName, this.keyLabel}) : error = null, detail = null;
+  const PingResult.failed(this.error, [this.detail])
+      : userName = null,
+        orgName = null,
+        keyLabel = null;
+
+  final PingError? error;
+  final String? detail; // for the log only
+  final String? userName;
+  final String? orgName;
+  final String? keyLabel;
+
+  bool get ok => error == null;
+
+  /// Message for the sign-in screen.
+  String get message => switch (error) {
+        null => 'Connected',
+        PingError.invalidKey =>
+          'This API key isn\'t valid for this server. Check that it was created on the same server and hasn\'t been revoked.',
+        PingError.rateLimited => 'Too many attempts. Wait a minute and try again.',
+        PingError.notAnAvettiServer =>
+          'This server didn\'t answer like an Avetti Answer server. Check the address.',
+        PingError.serverError => 'The server had a problem. Try again in a moment.',
+        PingError.network => 'Can\'t reach the server. Check the address and your internet connection.',
+        PingError.tls => 'The server\'s security certificate isn\'t valid, so Avetti Talk won\'t connect to it.',
+        PingError.timeout => 'The server took too long to answer. Try again.',
+      };
+}
+
+class AvettiAnswerClient {
+  AvettiAnswerClient({this.timeout = const Duration(seconds: 10), @visibleForTesting this.insecureForTesting = false});
+
+  final Duration timeout;
+
+  /// Tests talk to a local plain-HTTP server; the app always uses HTTPS.
+  final bool insecureForTesting;
+
+  Uri _uri(String server, String path) =>
+      Uri.parse('${insecureForTesting ? 'http' : 'https'}://$server$path');
+
+  /// `GET /api/softphone/v1/ping` with the key in the Authorization header.
+  Future<PingResult> ping(String server, String key) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.getUrl(_uri(server, '/api/softphone/v1/ping')).timeout(timeout);
+      req.followRedirects = false; // never send the key on to another host
+      req.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $key')
+        ..set(HttpHeaders.acceptHeader, 'application/json')
+        ..set(HttpHeaders.userAgentHeader, 'AvettiTalk/0.1 (${Platform.operatingSystem})');
+      final res = await req.close().timeout(timeout);
+      final body = await res.transform(utf8.decoder).join().timeout(timeout);
+      switch (res.statusCode) {
+        case 200:
+          try {
+            final j = jsonDecode(body) as Map<String, dynamic>;
+            String? name(Object? o) => o is Map ? o['name'] as String? : null;
+            if (j['user'] is! Map) throw const FormatException('no user');
+            return PingResult.ok(
+                userName: name(j['user']), orgName: name(j['org']), keyLabel: j['key_label'] as String?);
+          } catch (e) {
+            return PingResult.failed(PingError.notAnAvettiServer, '200 but unexpected body: $e');
+          }
+        case 401:
+        case 403:
+          return PingResult.failed(PingError.invalidKey, 'HTTP ${res.statusCode}');
+        case 429:
+          return PingResult.failed(PingError.rateLimited, 'HTTP 429');
+        default:
+          if (res.statusCode >= 500) {
+            return PingResult.failed(PingError.serverError, 'HTTP ${res.statusCode}');
+          }
+          return PingResult.failed(PingError.notAnAvettiServer, 'HTTP ${res.statusCode}');
+      }
+    } on TimeoutException {
+      return const PingResult.failed(PingError.timeout);
+    } on HandshakeException catch (e) {
+      return PingResult.failed(PingError.tls, '$e');
+    } on TlsException catch (e) {
+      return PingResult.failed(PingError.tls, '$e');
+    } on SocketException catch (e) {
+      return PingResult.failed(PingError.network, '$e');
+    } on HttpException catch (e) {
+      return PingResult.failed(PingError.network, '$e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ storage
+
+/// Server in preferences, key in the Keychain / Keystore.
+class AvettiAnswerStore {
+  static const _kServer = 'avetti_answer_server_v1';
+  static const _kUser = 'avetti_answer_user_v1';
+  static const _kKey = 'avetti_answer_api_key';
+
+  final _secure = const FlutterSecureStorage(
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
+  );
+
+  Future<({String? server, String? key, String? user})> load() async {
+    final p = await SharedPreferences.getInstance();
+    String? key;
+    try {
+      key = await _secure.read(key: _kKey);
+    } catch (e) {
+      AppLog.instance.add('Avetti Answer: could not read the saved API key ($e)');
+    }
+    return (server: p.getString(_kServer), key: key, user: p.getString(_kUser));
+  }
+
+  Future<void> save(String server, String key, String? user) async {
+    await _secure.write(key: _kKey, value: key);
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kServer, server);
+    if (user == null) {
+      await p.remove(_kUser);
+    } else {
+      await p.setString(_kUser, user);
+    }
+  }
+
+  /// Signing out forgets the key but keeps the server, so signing in again
+  /// only needs a new key.
+  Future<void> clearKey() async {
+    await _secure.delete(key: _kKey);
+    await (await SharedPreferences.getInstance()).remove(_kUser);
+  }
+}
+
+// ------------------------------------------------------------------ state
+
+class AvettiAuth extends ChangeNotifier {
+  AvettiAuth({AvettiAnswerClient? client, AvettiAnswerStore? store})
+      : _client = client ?? AvettiAnswerClient(),
+        _store = store ?? AvettiAnswerStore();
+
+  final AvettiAnswerClient _client;
+  final AvettiAnswerStore _store;
+
+  bool loaded = false;
+  String? server; // host[:port]
+  String? _key;
+  String? displayName; // "Joseph Torres · Avetti", from the last good ping
+
+  /// Set when the server rejected a saved key, so the sign-in screen can say why.
+  String? signedOutReason;
+
+  bool get signedIn => server != null && _key != null;
+
+  void _log(String m) => AppLog.instance.add('Avetti Answer: $m');
+
+  /// Reads the saved sign-in. A user who signed in before gets in straight
+  /// away (calls must work even when the server is briefly unreachable);
+  /// the key is checked again in the background by [recheck].
+  Future<void> load() async {
+    final s = await _store.load();
+    server = s.server;
+    _key = s.key;
+    displayName = s.user;
+    loaded = true;
+    _log(signedIn
+        ? 'signed in to $server with key ${keyPrefix(_key!)}'
+        : 'not signed in${server != null ? ' (last server $server)' : ''}');
+    notifyListeners();
+  }
+
+  /// Checks the server and key; on success saves them and unlocks the app.
+  Future<PingResult> signIn(String serverInput, String keyInput) async {
+    final host = normalizeServer(serverInput);
+    final key = normalizeApiKey(keyInput);
+    _log('checking key ${keyPrefix(key)} with $host');
+    final r = await _client.ping(host, key);
+    if (!r.ok) {
+      _log('sign-in failed: ${r.error!.name}${r.detail != null ? ' (${r.detail})' : ''}');
+      return r;
+    }
+    final who = [r.userName, r.orgName].whereType<String>().join(' · ');
+    await _store.save(host, key, who.isEmpty ? null : who);
+    server = host;
+    _key = key;
+    displayName = who.isEmpty ? null : who;
+    signedOutReason = null;
+    _log('signed in to $host as ${who.isEmpty ? '(no name returned)' : who}'
+        '${r.keyLabel != null ? ', key "${r.keyLabel}"' : ''}');
+    notifyListeners();
+    return r;
+  }
+
+  /// Background check at start-up / when the app comes back. Only a definite
+  /// "key not valid" signs out; network problems keep the user signed in.
+  Future<void> recheck() async {
+    if (!signedIn) return;
+    final r = await _client.ping(server!, _key!);
+    if (r.ok) {
+      final who = [r.userName, r.orgName].whereType<String>().join(' · ');
+      if (who.isNotEmpty && who != displayName) {
+        displayName = who;
+        await _store.save(server!, _key!, who);
+        notifyListeners();
+      }
+      return;
+    }
+    if (r.error == PingError.invalidKey) {
+      _log('server rejected the saved key ${keyPrefix(_key!)}; signing out');
+      await signOut(reason: 'Your API key is no longer valid. Sign in with a new key.');
+    } else {
+      _log('could not re-check the key (${r.error!.name}); staying signed in');
+    }
+  }
+
+  Future<void> signOut({String? reason}) async {
+    _log('signed out${reason != null ? ': $reason' : ''}');
+    await _store.clearKey();
+    _key = null;
+    displayName = null;
+    signedOutReason = reason;
+    notifyListeners();
+  }
+}

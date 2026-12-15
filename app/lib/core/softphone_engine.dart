@@ -64,6 +64,12 @@ class SoftphoneEngine extends ChangeNotifier {
 
   // ---------------------------------------------------------------- lifecycle
 
+  /// Light/dark choice, needed before sign-in (the engine starts after it).
+  Future<void> loadAppearance() async {
+    themeMode = ThemeMode.values.asNameMap()[await _store.loadTheme()] ?? ThemeMode.system;
+    notifyListeners();
+  }
+
   Future<void> start() async {
     if (_running) return;
 

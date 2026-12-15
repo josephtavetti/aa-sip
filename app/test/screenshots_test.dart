@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:softphone/core/avetti_answer.dart';
 import 'package:softphone/core/softphone_engine.dart';
 import 'package:softphone/models/account.dart';
 import 'package:softphone/models/call.dart';
@@ -20,6 +21,7 @@ import 'package:softphone/screens/account_edit_screen.dart';
 import 'package:softphone/screens/call_screen.dart';
 import 'package:softphone/screens/home_screen.dart';
 import 'package:softphone/screens/log_screen.dart';
+import 'package:softphone/screens/sign_in_screen.dart';
 import 'package:softphone/theme/brand.dart';
 
 Future<void> _loadFonts() async {
@@ -85,6 +87,43 @@ Widget _app(SoftphoneEngine e, Widget home, bool dark) => ChangeNotifierProvider
       ),
     );
 
+class _Store extends AvettiAnswerStore {
+  _Store(this.server, this.key);
+  final String? server, key;
+  @override
+  Future<({String? server, String? key, String? user})> load() async =>
+      (server: server, key: key, user: key == null ? null : 'Joseph Torres · Avetti');
+  @override
+  Future<void> save(String s, String k, String? u) async {}
+  @override
+  Future<void> clearKey() async {}
+}
+
+class _Client extends AvettiAnswerClient {
+  @override
+  Future<PingResult> ping(String server, String key) async =>
+      const PingResult.failed(PingError.invalidKey);
+}
+
+Future<AvettiAuth> _auth({bool signedIn = false}) async {
+  final a = AvettiAuth(
+      client: _Client(),
+      store: _Store('dev.avettianswer.com', signedIn ? 'avt_test_0123456789abcdefghijklmnop' : null));
+  await a.load();
+  return a;
+}
+
+Widget _authApp(SoftphoneEngine e, AvettiAuth auth, Widget home, bool dark) => MultiProvider(
+      providers: [ChangeNotifierProvider.value(value: e), ChangeNotifierProvider.value(value: auth)],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: Brand.light(),
+        darkTheme: Brand.dark(),
+        themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+        home: home,
+      ),
+    );
+
 const phone = Size(390, 844);
 const desktop = Size(1100, 720);
 
@@ -127,6 +166,25 @@ void main() {
 
   for (final dark in [false, true]) {
     final m = dark ? 'dark' : 'light';
+    testWidgets('sign in $m', (t) async {
+      final out = await t.runAsync(() => _auth());
+      await shot(t, '00_signin_phone_$m', phone,
+          () => _authApp(_engine(data: false), out!, const SignInScreen(), dark));
+      await shot(t, '00_signin_error_phone_$m', phone,
+          () => _authApp(_engine(data: false), out!, const SignInScreen(), dark), before: (t) async {
+        await t.enterText(find.byKey(const Key('signin-key')), 'avt_live_8fK2abcdefghijklmnopqrstuvwxyz');
+        await t.tap(find.byKey(const Key('signin-submit')));
+        await t.pumpAndSettle();
+      });
+      await shot(t, '00_signin_desktop_$m', desktop,
+          () => _authApp(_engine(data: false), out!, const SignInScreen(), dark));
+      final inside = await t.runAsync(() => _auth(signedIn: true));
+      await shot(t, '00_menu_signout_phone_$m', phone,
+          () => _authApp(_engine(), inside!, const HomeScreen(), dark), before: (t) async {
+        await t.tap(find.byTooltip('More'));
+        await t.pumpAndSettle();
+      });
+    });
     testWidgets('home $m', (t) async {
       await shot(t, '01_keypad_phone_$m', phone,
           () => _app(_engine(), const HomeScreen(), dark), dark: dark);
