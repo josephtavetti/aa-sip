@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -83,6 +82,9 @@ void main() {
     final paths = <String>[];
 
     setUp(() async {
+      // Screen tests in this file make flutter_test replace HttpClient with a
+      // fake that answers 400; these tests need the real one.
+      HttpOverrides.global = null;
       status = 200;
       body = jsonEncode({
         'user': {'id': 'u_1', 'name': 'Joseph Torres'},

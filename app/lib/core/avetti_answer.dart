@@ -130,7 +130,7 @@ class AvettiAnswerClient {
         case 403:
           return PingResult.failed(PingError.invalidKey, 'HTTP ${res.statusCode}');
         case 429:
-          return PingResult.failed(PingError.rateLimited, 'HTTP 429');
+          return const PingResult.failed(PingError.rateLimited, 'HTTP 429');
         default:
           if (res.statusCode >= 500) {
             return PingResult.failed(PingError.serverError, 'HTTP ${res.statusCode}');
