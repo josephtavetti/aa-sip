@@ -160,7 +160,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Create a key in Avetti Answer under Settings → Softphone / API keys.',
+                      'Create a key in Avetti Answer under Settings > Softphone / API keys.',
                       style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                     if (_error != null) ...[
