@@ -13,20 +13,23 @@ const goodKey = 'avt_live_8fK2abcdefghijklmnopqrstuvwxyz0123456789ABCD';
 
 class MemoryStore extends AvettiAnswerStore {
   String? server, key, user;
+  bool signedOut = false;
   @override
-  Future<({String? server, String? key, String? user})> load() async =>
-      (server: server, key: key, user: user);
+  Future<({String? server, String? key, String? user, bool signedOut})> load() async =>
+      (server: server, key: key, user: user, signedOut: signedOut);
   @override
   Future<void> save(String s, String k, String? u) async {
     server = s;
     key = k;
     user = u;
+    signedOut = false;
   }
 
   @override
-  Future<void> clearKey() async {
-    key = null;
+  Future<void> markSignedOut({bool forgetKey = false}) async {
+    signedOut = true;
     user = null;
+    if (forgetKey) key = null;
   }
 }
 
@@ -202,10 +205,11 @@ void main() {
       expect(auth.signedIn, isFalse);
       expect(auth.server, 'app.example.com');
       expect(auth.signedOutReason, isNotNull);
-      expect(store.key, isNull);
+      expect(store.key, isNull); // a revoked key is not kept
+      expect(auth.savedKey, isNull);
     });
 
-    test('sign out forgets the key', () async {
+    test('sign out keeps server and key, so signing in again is one tap', () async {
       final store = MemoryStore()
         ..server = 'app.example.com'
         ..key = goodKey;
@@ -213,7 +217,16 @@ void main() {
       await auth.load();
       await auth.signOut();
       expect(auth.signedIn, isFalse);
-      expect(store.key, isNull);
+      expect(store.key, goodKey);
+      expect(auth.savedKey, goodKey);
+
+      // still signed out after a restart, key still there
+      final again = AvettiAuth(client: FakeClient(const PingResult.ok()), store: store);
+      await again.load();
+      expect(again.signedIn, isFalse);
+      expect(again.savedKey, goodKey);
+      expect((await again.signIn(again.server!, again.savedKey!)).ok, isTrue);
+      expect(again.signedIn, isTrue);
     });
   });
 
@@ -267,6 +280,24 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(const Key('signin-error')), findsOneWidget);
       expect(auth.signedIn, isFalse);
+    });
+
+    testWidgets('after sign-out the saved server and key are filled in', (t) async {
+      final c = FakeClient(const PingResult.ok());
+      final store = MemoryStore()
+        ..server = 'dev.example.com'
+        ..key = goodKey
+        ..signedOut = true;
+      final auth = AvettiAuth(client: c, store: store);
+      await auth.load();
+      await t.pumpWidget(ChangeNotifierProvider.value(
+        value: auth,
+        child: MaterialApp(theme: Brand.light(), home: const SignInScreen()),
+      ));
+      await t.tap(find.byKey(const Key('signin-submit')));
+      await t.pumpAndSettle();
+      expect(c.calls.single, ('dev.example.com', goodKey));
+      expect(auth.signedIn, isTrue);
     });
 
     testWidgets('signs in when the server accepts the key', (t) async {

@@ -91,12 +91,12 @@ class _Store extends AvettiAnswerStore {
   _Store(this.server, this.key);
   final String? server, key;
   @override
-  Future<({String? server, String? key, String? user})> load() async =>
-      (server: server, key: key, user: key == null ? null : 'Joseph Torres · Avetti');
+  Future<({String? server, String? key, String? user, bool signedOut})> load() async =>
+      (server: server, key: key, user: key == null ? null : 'Joseph Torres · Avetti', signedOut: false);
   @override
   Future<void> save(String s, String k, String? u) async {}
   @override
-  Future<void> clearKey() async {}
+  Future<void> markSignedOut({bool forgetKey = false}) async {}
 }
 
 class _Client extends AvettiAnswerClient {

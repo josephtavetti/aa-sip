@@ -179,13 +179,14 @@ String _snippet(String body) {
 class AvettiAnswerStore {
   static const _kServer = 'avetti_answer_server_v1';
   static const _kUser = 'avetti_answer_user_v1';
+  static const _kSignedOut = 'avetti_answer_signed_out_v1';
   static const _kKey = 'avetti_answer_api_key';
 
   final _secure = const FlutterSecureStorage(
     mOptions: MacOsOptions(useDataProtectionKeyChain: false),
   );
 
-  Future<({String? server, String? key, String? user})> load() async {
+  Future<({String? server, String? key, String? user, bool signedOut})> load() async {
     final p = await SharedPreferences.getInstance();
     String? key;
     try {
@@ -193,13 +194,19 @@ class AvettiAnswerStore {
     } catch (e) {
       AppLog.instance.add('Avetti Answer: could not read the saved API key ($e)');
     }
-    return (server: p.getString(_kServer), key: key, user: p.getString(_kUser));
+    return (
+      server: p.getString(_kServer),
+      key: key,
+      user: p.getString(_kUser),
+      signedOut: p.getBool(_kSignedOut) ?? false,
+    );
   }
 
   Future<void> save(String server, String key, String? user) async {
     await _secure.write(key: _kKey, value: key);
     final p = await SharedPreferences.getInstance();
     await p.setString(_kServer, server);
+    await p.remove(_kSignedOut);
     if (user == null) {
       await p.remove(_kUser);
     } else {
@@ -207,11 +214,14 @@ class AvettiAnswerStore {
     }
   }
 
-  /// Signing out forgets the key but keeps the server, so signing in again
-  /// only needs a new key.
-  Future<void> clearKey() async {
-    await _secure.delete(key: _kKey);
-    await (await SharedPreferences.getInstance()).remove(_kUser);
+  /// Signing out keeps the server and the key on this device, so signing in
+  /// again is one tap. [forgetKey] deletes the key (used when the server
+  /// says it was revoked).
+  Future<void> markSignedOut({bool forgetKey = false}) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_kSignedOut, true);
+    await p.remove(_kUser);
+    if (forgetKey) await _secure.delete(key: _kKey);
   }
 }
 
@@ -233,7 +243,12 @@ class AvettiAuth extends ChangeNotifier {
   /// Set when the server rejected a saved key, so the sign-in screen can say why.
   String? signedOutReason;
 
-  bool get signedIn => server != null && _key != null;
+  bool _signedOut = false;
+
+  bool get signedIn => server != null && _key != null && !_signedOut;
+
+  /// The key kept from the last sign-in, to fill in the sign-in screen.
+  String? get savedKey => _key;
 
   void _log(String m) => AppLog.instance.add('Avetti Answer: $m');
 
@@ -245,6 +260,7 @@ class AvettiAuth extends ChangeNotifier {
     server = s.server;
     _key = s.key;
     displayName = s.user;
+    _signedOut = s.signedOut;
     loaded = true;
     _log(signedIn
         ? 'signed in to $server with key ${keyPrefix(_key!)}'
@@ -268,6 +284,7 @@ class AvettiAuth extends ChangeNotifier {
     _key = key;
     displayName = who.isEmpty ? null : who;
     signedOutReason = null;
+    _signedOut = false;
     _log('signed in to $host as ${who.isEmpty ? '(no name returned)' : who}'
         '${r.keyLabel != null ? ', key "${r.keyLabel}"' : ''}');
     notifyListeners();
@@ -290,16 +307,19 @@ class AvettiAuth extends ChangeNotifier {
     }
     if (r.error == PingError.invalidKey) {
       _log('server rejected the saved key ${keyPrefix(_key!)}; signing out');
-      await signOut(reason: 'Your API key is no longer valid. Sign in with a new key.');
+      await signOut(
+          reason: 'Your API key is no longer valid. Sign in with a new key.', forgetKey: true);
     } else {
       _log('could not re-check the key (${r.error!.name}); staying signed in');
     }
   }
 
-  Future<void> signOut({String? reason}) async {
-    _log('signed out${reason != null ? ': $reason' : ''}');
-    await _store.clearKey();
-    _key = null;
+  Future<void> signOut({String? reason, bool forgetKey = false}) async {
+    _log('signed out${forgetKey ? ' and removed the saved key' : ' (key kept on this device)'}'
+        '${reason != null ? ': $reason' : ''}');
+    await _store.markSignedOut(forgetKey: forgetKey);
+    if (forgetKey) _key = null;
+    _signedOut = true;
     displayName = null;
     signedOutReason = reason;
     notifyListeners();

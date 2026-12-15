@@ -30,6 +30,7 @@ class _SignInScreenState extends State<SignInScreen> {
     super.initState();
     final auth = context.read<AvettiAuth>();
     _server.text = auth.server ?? '';
+    _key.text = auth.savedKey ?? ''; // kept from the last sign-in: one tap to get back in
     _error = auth.signedOutReason;
   }
 

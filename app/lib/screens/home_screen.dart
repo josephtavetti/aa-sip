@@ -102,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
-            'Avetti Talk will stop receiving calls until you sign in again with an API key.'),
+            'Avetti Talk will stop receiving calls until you sign in again. Your server and API key stay saved on this device.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sign out')),
