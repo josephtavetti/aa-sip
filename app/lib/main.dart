@@ -58,7 +58,7 @@ Future<void> main() async {
   final auth = AvettiAuth();
   await auth.load();
 
-  final engine = SoftphoneEngine();
+  final engine = SoftphoneEngine()..callerLookup = auth.lookupCall;
   await engine.loadAppearance();
   if (auth.signedIn) {
     await engine.start();

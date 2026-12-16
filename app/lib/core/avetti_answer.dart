@@ -173,6 +173,107 @@ String _snippet(String body) {
   return one.isEmpty ? '(empty body)' : (one.length > 160 ? '${one.substring(0, 160)}…' : one);
 }
 
+// ------------------------------------------------------------------ lookup
+
+enum LookupError { notFound, invalidKey, forbidden, rateLimited, badResponse, serverError, network, timeout }
+
+class CallLookupResult {
+  const CallLookupResult.found({this.name, this.number, this.reason, this.company})
+      : error = null,
+        detail = null;
+  const CallLookupResult.failed(this.error, [this.detail])
+      : name = null,
+        number = null,
+        reason = null,
+        company = null;
+
+  final LookupError? error;
+  final String? detail; // for the log; never contains caller data
+  final String? name;
+  final String? number;
+  final String? reason;
+  final String? company;
+
+  bool get ok => error == null;
+}
+
+extension CallLookup on AvettiAnswerClient {
+  /// `GET /api/softphone/v1/calls/lookup` while the call is ringing. Short
+  /// timeout: if Avetti Answer is slow the call just shows the number.
+  Future<CallLookupResult> lookupCall(
+    String server,
+    String key, {
+    String? avettiCallId,
+    String? twilioCallSid,
+    String? from,
+    String? sipUser,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final q = <String, String>{
+      if (avettiCallId != null) 'avetti_call_id': avettiCallId,
+      if (twilioCallSid != null) 'twilio_call_sid': twilioCallSid,
+      if (from != null && from.isNotEmpty) 'from': from,
+      if (sipUser != null && sipUser.isNotEmpty) 'sip_user': sipUser,
+    };
+    final uri = _uri(server, '/api/softphone/v1/calls/lookup').replace(queryParameters: q);
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      return await _lookup(client, uri, key).timeout(timeout);
+    } on TimeoutException {
+      return const CallLookupResult.failed(LookupError.timeout);
+    } on SocketException catch (e) {
+      return CallLookupResult.failed(LookupError.network, '$e');
+    } on HttpException catch (e) {
+      return CallLookupResult.failed(LookupError.network, '$e');
+    } on TlsException catch (e) {
+      return CallLookupResult.failed(LookupError.network, '$e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<CallLookupResult> _lookup(HttpClient client, Uri uri, String key) async {
+    final req = await client.getUrl(uri);
+    req.followRedirects = false;
+    req.headers
+      ..set(HttpHeaders.authorizationHeader, 'Bearer $key')
+      ..set(HttpHeaders.acceptHeader, 'application/json')
+      ..set(HttpHeaders.userAgentHeader, 'AvettiTalk/0.1 (${Platform.operatingSystem})');
+    final res = await req.close();
+    final body = await res.transform(utf8.decoder).join();
+    switch (res.statusCode) {
+      case 200:
+        final Object? j;
+        try {
+          j = jsonDecode(body);
+        } catch (_) {
+          return CallLookupResult.failed(LookupError.badResponse, 'HTTP 200 but not JSON');
+        }
+        if (j is! Map) return const CallLookupResult.failed(LookupError.badResponse, 'not an object');
+        String? str(Object? o) => o is String && o.trim().isNotEmpty ? o.trim() : null;
+        final c = j['caller'] is Map ? j['caller'] as Map : const {};
+        return CallLookupResult.found(
+          name: str(c['name']),
+          number: str(c['number']),
+          company: str(c['company']),
+          reason: str(j['reason']),
+        );
+      case 404:
+        return const CallLookupResult.failed(LookupError.notFound, 'HTTP 404');
+      case 401:
+        return const CallLookupResult.failed(LookupError.invalidKey, 'HTTP 401');
+      case 403:
+        return const CallLookupResult.failed(LookupError.forbidden, 'HTTP 403');
+      case 429:
+        return const CallLookupResult.failed(LookupError.rateLimited, 'HTTP 429');
+      default:
+        return CallLookupResult.failed(
+            res.statusCode >= 500 ? LookupError.serverError : LookupError.badResponse,
+            'HTTP ${res.statusCode}');
+    }
+  }
+}
+
 // ------------------------------------------------------------------ storage
 
 /// Server in preferences, key in the Keychain / Keystore.
@@ -312,6 +413,18 @@ class AvettiAuth extends ChangeNotifier {
     } else {
       _log('could not re-check the key (${r.error!.name}); staying signed in');
     }
+  }
+
+  /// Caller details for a ringing call, or null when not signed in.
+  Future<CallLookupResult?> lookupCall({
+    String? avettiCallId,
+    String? twilioCallSid,
+    String? from,
+    String? sipUser,
+  }) async {
+    if (!signedIn) return null;
+    return _client.lookupCall(server!, _key!,
+        avettiCallId: avettiCallId, twilioCallSid: twilioCallSid, from: from, sipUser: sipUser);
   }
 
   Future<void> signOut({String? reason, bool forgetKey = false}) async {

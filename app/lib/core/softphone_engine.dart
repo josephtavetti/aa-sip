@@ -11,6 +11,7 @@ import '../models/account.dart';
 import '../models/call.dart';
 import 'account_store.dart';
 import 'app_log.dart';
+import 'avetti_answer.dart';
 import 'phone_number.dart';
 import 'sp_bindings.dart';
 
@@ -23,6 +24,13 @@ class RegStatus {
 }
 
 /// App-wide state: owns the native core, accounts, live calls and history.
+typedef CallerLookup = Future<CallLookupResult?> Function({
+  String? avettiCallId,
+  String? twilioCallSid,
+  String? from,
+  String? sipUser,
+});
+
 class SoftphoneEngine extends ChangeNotifier {
   SoftphoneEngine({AccountStore? store}) : _store = store ?? AccountStore();
 
@@ -410,6 +418,11 @@ class SoftphoneEngine extends ChangeNotifier {
         if ((e['peer_name'] as String? ?? '').isNotEmpty) {
           newCall.peerName = e['peer_name'] as String;
         }
+        if (incoming && newCall.caller.lookup == LookupState.none && !newCall.caller.canLookup) {
+          final x = e['xhdr'];
+          newCall.caller = CallerInfo.fromHeaders(x is Map ? x.cast<String, dynamic>() : null);
+          _lookupCaller(newCall);
+        }
 
       case 'CALL_RINGING':
       case 'CALL_PROGRESS':
@@ -450,6 +463,57 @@ class SoftphoneEngine extends ChangeNotifier {
       if (scode != 0) 'code $scode',
       if (text.isNotEmpty) '"$text"',
     ].join(' | '));
+    notifyListeners();
+  }
+
+  /// Set by the app: asks Avetti Answer who is calling (see AvettiAuth).
+  CallerLookup? callerLookup;
+
+  static String? _userPart(String uri) => RegExp(r'^sips?:([^@;>]+)').firstMatch(uri)?.group(1);
+
+  /// On the first ring: show what the SIP headers say right away, then ask
+  /// Avetti Answer for the full details. Caller data is personal, so the log
+  /// only says which fields arrived.
+  Future<void> _lookupCaller(ActiveCall call) async {
+    final c = call.caller;
+    String have(CallerInfo i) => [
+          if (i.name != null) 'name',
+          if (i.number != null) 'number',
+          if (i.reason != null) 'reason',
+        ].join(', ');
+    if (c.canLookup || c.hasDetails) {
+      _log('Caller headers on call ${call.id}: '
+          '${c.avettiCallId != null ? 'Avetti call ID' : 'no Avetti call ID'}'
+          '${c.twilioCallSid != null ? ', Twilio CallSid' : ''}'
+          '${c.hasDetails ? ', ${have(c)}' : ''}');
+    }
+    final lookup = callerLookup;
+    if (lookup == null || !c.canLookup) return;
+    c.lookup = LookupState.loading;
+    final watch = Stopwatch()..start();
+    final r = await lookup(
+      avettiCallId: c.avettiCallId,
+      twilioCallSid: c.twilioCallSid,
+      from: _userPart(call.peerUri),
+      sipUser: _userPart(call.accountAor),
+    );
+    final ms = watch.elapsedMilliseconds;
+    if (r == null) {
+      c.lookup = LookupState.none;
+      _log('Caller lookup skipped: not signed in to Avetti Answer');
+    } else if (r.ok) {
+      c
+        ..name = r.name ?? c.name
+        ..number = r.number ?? c.number
+        ..reason = r.reason ?? c.reason
+        ..company = r.company ?? c.company
+        ..lookup = LookupState.found;
+      _log('Caller lookup for call ${call.id}: found in $ms ms (${have(c).isEmpty ? 'no details' : have(c)})');
+    } else {
+      c.lookup = r.error == LookupError.notFound ? LookupState.notFound : LookupState.failed;
+      _log('Caller lookup for call ${call.id}: ${r.error!.name} after $ms ms'
+          '${r.detail != null ? ' (${r.detail})' : ''}');
+    }
     notifyListeners();
   }
 

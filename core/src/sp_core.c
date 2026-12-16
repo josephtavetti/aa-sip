@@ -150,6 +150,50 @@ static const char *platform_audio_driver(void)
 
 /* ---- events --------------------------------------------------------- */
 
+/* Headers Avetti Answer / Twilio put on transferred calls; kept on the call
+ * (ua_add_xhdr_filter) and handed to the app as "xhdr" on call events. */
+static const char *const caller_xhdrs[] = {
+	"X-Avetti-Call-Id", "X-Caller-Number", "X-Caller-Name", "X-Reason",
+	"X-Twilio-CallSid",
+};
+
+struct xhdr_print {
+	struct re_printf *pf;
+	bool first;
+};
+
+static int xhdr_print_one(const struct pl *name, const struct pl *val,
+			  void *arg)
+{
+	struct xhdr_print *xp = arg;
+	char *n = NULL, *v = NULL;
+	int err;
+
+	err  = pl_strdup(&n, name);
+	err |= pl_strdup(&v, val);
+	if (!err)
+		err = re_hprintf(xp->pf, "%s\"%H\":\"%H\"",
+				 xp->first ? "" : ",",
+				 utf8_encode, n, utf8_encode, v);
+	xp->first = false;
+	mem_deref(n);
+	mem_deref(v);
+	return err;
+}
+
+static int xhdrs_print(struct re_printf *pf, const struct call *call)
+{
+	struct xhdr_print xp = { pf, true };
+	int err;
+
+	err = re_hprintf(pf, "{");
+	if (call && !call_is_outgoing(call))
+		err |= custom_hdrs_apply(call_get_custom_hdrs(call),
+					 xhdr_print_one, &xp);
+	err |= re_hprintf(pf, "}");
+	return err;
+}
+
 static void emit_json(enum bevent_ev ev, struct bevent *event)
 {
 	struct call *call = bevent_get_call(event);
@@ -167,6 +211,7 @@ static void emit_json(enum bevent_ev ev, struct bevent *event)
 			"{\"type\":\"%s\",\"aor\":\"%H\",\"call_id\":\"%H\","
 			"\"peer_uri\":\"%H\",\"peer_name\":\"%H\","
 			"\"direction\":\"%s\",\"scode\":%u,"
+			"\"xhdr\":%H,"
 			"\"text\":\"%H\"}",
 			bevent_str(ev),
 			utf8_encode, acc ? account_aor(acc) : "",
@@ -175,6 +220,7 @@ static void emit_json(enum bevent_ev ev, struct bevent *event)
 			utf8_encode, call ? call_peername(call) : "",
 			call ? (call_is_outgoing(call) ? "out" : "in") : "",
 			call ? call_scode(call) : 0,
+			xhdrs_print, call,
 			utf8_encode, text ? text : ""))
 		return;
 
@@ -907,6 +953,9 @@ static int do_account_add(struct args *a)
 
 	acc = ua_account(ua);
 	account_set_answermode(acc, ANSWERMODE_MANUAL);
+
+	for (size_t i = 0; i < RE_ARRAY_SIZE(caller_xhdrs); i++)
+		(void)ua_add_xhdr_filter(ua, caller_xhdrs[i]);
 
 	/* Behind NAT the local address (e.g. 192.168.x.x) in the Contact is
 	 * unreachable for the server, so incoming calls fail (Twilio 32011).

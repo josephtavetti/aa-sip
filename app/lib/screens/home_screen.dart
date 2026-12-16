@@ -78,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _redial(CallRecord r) {
     setState(() => _tab = 0);
     WidgetsBinding.instance
-        .addPostFrameCallback((_) => _keypadKey.currentState?.setNumber(r.peerUri));
+        .addPostFrameCallback((_) => _keypadKey.currentState?.setNumber(r.callbackTarget));
   }
 
   void _openAccounts() => setState(() => _tab = 2);

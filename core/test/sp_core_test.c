@@ -214,7 +214,11 @@ int main(void)
 		return 1;
 	check(sp_start(cfg, NULL, on_event) == EALREADY, "double start refused");
 
-	err = sp_account_add("Alice <sip:alice@127.0.0.1>;regint=0", "s3cr;t>pw",
+	/* alice's calls carry the headers Avetti Answer adds on transfer */
+	err = sp_account_add("Alice <sip:alice@127.0.0.1>;regint=0;"
+			     "x_headers=X-Avetti-Call-Id:abc123,"
+			     "X-Caller-Number:+16475551234,X-Other:ignored",
+			     "s3cr;t>pw",
 			     alice, sizeof(alice));
 	check(err == 0 && strcmp(alice, "sip:alice@127.0.0.1") == 0,
 	      "add account alice");
@@ -250,6 +254,11 @@ int main(void)
 	check(strcmp(in_id, out_id) == 0, "same Call-ID on both sides");
 	check(strstr(ev, "\"peer_name\":\"Alice\"") != NULL,
 	      "caller display name delivered");
+	check(strstr(ev, "\"X-Avetti-Call-Id\":\"abc123\"") != NULL &&
+	      strstr(ev, "\"X-Caller-Number\":\"+16475551234\"") != NULL,
+	      "Avetti caller headers delivered on CALL_INCOMING");
+	check(strstr(ev, "X-Other") == NULL,
+	      "other X- headers are not passed on");
 	check(wait_for("\"CALL_ESTABLISHED\"", "\"direction\":\"out\"", 3000,
 		       NULL, 0), "call established (alice side)");
 	check(wait_for("[bob] {\"type\":\"CALL_ESTABLISHED\"", NULL, 3000,
