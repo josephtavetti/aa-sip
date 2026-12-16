@@ -85,14 +85,40 @@ class CallAlerts {
 
     if (_foreground) return;
     for (final c in ringing.values) {
-      if (!_alerted.containsKey(c.id)) _show(c);
+      if (!_alerted.containsKey(c.id)) {
+        _show(c);
+      } else if (_shownText[c.id] != _text(c)) {
+        _update(c); // caller details arrived after the notification went up
+      }
+    }
+  }
+
+  final _shownText = <String, String>{};
+
+  /// Notification text: who is calling, and why when Avetti Answer said.
+  String _text(ActiveCall c) =>
+      c.caller.reason == null ? c.displayName : '${c.displayName}\n${c.caller.reason}';
+
+  Future<void> _update(ActiveCall c) async {
+    _log('caller details arrived: updating the notification');
+    if (Platform.isAndroid) {
+      _shownText[c.id] = _text(c);
+      try {
+        await _android.invokeMethod('show', {'callId': c.id, 'title': 'Incoming call', 'body': _text(c)});
+      } catch (e) {
+        _log('could not update notification: $e');
+      }
+    } else {
+      await _close(c.id, forget: true);
+      await _show(c);
     }
   }
 
   Future<void> _show(ActiveCall c) async {
     _alerted[c.id] = null;
-    final who = c.displayName;
-    _log('incoming call from $who while in background: notifying');
+    _shownText[c.id] = _text(c);
+    final who = _text(c);
+    _log('incoming call while in background: notifying');
     try {
       if (Platform.isAndroid) {
         await _android.invokeMethod('show', {
@@ -133,7 +159,10 @@ class CallAlerts {
 
   Future<void> _close(String callId, {required bool forget}) async {
     final n = _alerted[callId];
-    if (forget) _alerted.remove(callId);
+    if (forget) {
+      _alerted.remove(callId);
+      _shownText.remove(callId);
+    }
     try {
       if (Platform.isAndroid) {
         await _android.invokeMethod('cancel', {'callId': callId});

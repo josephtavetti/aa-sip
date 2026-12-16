@@ -79,7 +79,9 @@ class ActiveCall {
   CallerInfo caller = CallerInfo();
 
   String get displayName {
+    if (caller.name != null) return caller.name!;
     if (peerName.isNotEmpty) return peerName;
+    if (caller.number != null) return caller.number!;
     // sip:1001@pbx.example.com -> 1001
     final m = RegExp(r'^sips?:([^@;>]+)').firstMatch(peerUri);
     return m?.group(1) ?? peerUri;
@@ -135,7 +137,9 @@ class CallRecord {
       );
 
   String get displayName {
+    if (callerName != null) return callerName!;
     if (peerName.isNotEmpty) return peerName;
+    if (callerNumber != null) return callerNumber!;
     final m = RegExp(r'^sips?:([^@;>]+)').firstMatch(peerUri);
     return m?.group(1) ?? peerUri;
   }

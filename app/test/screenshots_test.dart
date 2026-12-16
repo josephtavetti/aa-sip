@@ -225,6 +225,35 @@ void main() {
         final c = _call(e, s);
         await shot(t, '08_call_${s.name}_phone_$m', phone, () => _app(e, CallScreen(call: c), dark));
       }
+      // caller details from Avetti Answer (1.4)
+      for (final s in [CallState.incoming, CallState.established]) {
+        final e = _engine();
+        final c = ActiveCall(
+          id: 'c2',
+          accountAor: e.aorOf(e.accounts.first),
+          peerUri: 'sip:+12494448270@avettianswer.sip.twilio.com',
+          direction: CallDirection.incoming,
+          state: s,
+        )..caller = (CallerInfo(
+              avettiCallId: '123',
+              name: 'Jane Doe',
+              number: '+16475551234',
+              reason: 'Billing question about invoice 4471. Wants to move her payment date.')
+            ..company = 'Acme Inc.'
+            ..lookup = LookupState.found);
+        if (s == CallState.established) {
+          c.connectedAt = DateTime.now().subtract(const Duration(seconds: 74));
+        }
+        e.calls[c.id] = c;
+        await shot(t, '08_caller_${s.name}_phone_$m', phone, () => _app(e, CallScreen(call: c), dark));
+        if (s == CallState.incoming) {
+          await shot(t, '08_caller_incoming_small_$m', const Size(360, 640),
+              () => _app(e, CallScreen(call: c), dark));
+        }
+      }
+      final el = _engine();
+      final cl = _call(el, CallState.incoming)..caller = (CallerInfo(avettiCallId: '1')..lookup = LookupState.loading);
+      await shot(t, '08_caller_loading_phone_$m', phone, () => _app(el, CallScreen(call: cl), dark));
       final e = _engine();
       final c = _call(e, CallState.established);
       await shot(t, '09_call_keypad_phone_$m', phone, () => _app(e, CallScreen(call: c), dark),
