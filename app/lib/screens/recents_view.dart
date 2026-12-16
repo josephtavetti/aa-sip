@@ -195,7 +195,7 @@ class _RecentTile extends StatelessWidget {
       (CallDirection.outgoing, _) => (Icons.call_made_rounded, scheme.primary, 'Outgoing'),
     };
     final base = r.outcome == CallOutcome.answered ? '$what · ${_dur(r.duration)}' : what;
-    final detail = r.reason == null ? base : '$base · ${r.reason}';
+    final detail = [base, if (r.callerName != null) r.callerName!, if (r.reason != null) r.reason!].join(' · ');
 
     return InkWell(
       onTap: onCall,

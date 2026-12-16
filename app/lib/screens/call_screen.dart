@@ -179,15 +179,9 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                           ],
                           const SizedBox(height: 10),
                           _statusText(),
-                          if (call.caller.reason != null) ...[
+                          if (call.caller.fromAvetti) ...[
                             const SizedBox(height: 20),
-                            _reasonCard(call.caller.reason!),
-                          ] else if (call.caller.lookup == LookupState.loading) ...[
-                            const SizedBox(height: 20),
-                            Text('Looking up caller…',
-                                key: const Key('caller-lookup-loading'),
-                                style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.6), fontSize: 13)),
+                            _callerCard(),
                           ],
                         ]);
                   return Column(
@@ -258,14 +252,6 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
   /// Number / address under the name, without the server part for phone
   /// numbers and our own SIP domain; null when it would repeat the name.
   String? _secondLine() {
-    final c = call.caller;
-    if (c.number != null || c.company != null) {
-      final parts = [
-        if (c.company != null) c.company!,
-        if (c.number != null && c.number != call.displayName) c.number!,
-      ];
-      if (parts.isNotEmpty) return parts.join(' · ');
-    }
     final full = _shortUri(call.peerUri);
     final at = full.indexOf('@');
     final user = at > 0 ? full.substring(0, at) : full;
@@ -273,30 +259,52 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
     return shown == call.displayName ? null : shown;
   }
 
-  /// Why they are calling, from Avetti Answer.
-  Widget _reasonCard(String reason) => Container(
-        key: const Key('caller-reason'),
-        margin: const EdgeInsets.symmetric(horizontal: 28),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text('REASON FOR CALL',
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.6),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.8)),
-          const SizedBox(height: 6),
-          Text(reason,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.35)),
-        ]),
-      );
+  /// The person behind the call, from Avetti Answer: name, number, reason.
+  Widget _callerCard() {
+    final c = call.caller;
+    final loading = c.lookup == LookupState.loading;
+    Widget line(String label, String? value, String key, {int lines = 2}) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text: '$label: ',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontWeight: FontWeight.w600)),
+              TextSpan(
+                  text: value ?? (loading ? 'Looking up…' : 'Not provided'),
+                  style: TextStyle(color: value == null ? Colors.white.withValues(alpha: 0.55) : Colors.white)),
+            ]),
+            key: Key(key),
+            maxLines: lines,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, height: 1.35),
+          ),
+        );
+    return Container(
+      key: const Key('caller-card'),
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 28),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text('DETAILS OF CALLER',
+            style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.8)),
+        const SizedBox(height: 2),
+        line('Caller Name', c.name, 'caller-name', lines: 1),
+        if (c.company != null) line('Company', c.company, 'caller-company', lines: 1),
+        line("Caller's Number", c.number, 'caller-number', lines: 1),
+        line('Reason', c.reason, 'caller-reason', lines: 4),
+      ]),
+    );
+  }
 
   static String _shortUri(String uri) =>
       uri.replaceFirst(RegExp(r'^sips?:'), '').replaceFirst(RegExp(r';.*$'), '');

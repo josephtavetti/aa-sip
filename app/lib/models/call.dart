@@ -47,6 +47,9 @@ class CallerInfo {
   String? company;
   LookupState lookup = LookupState.none;
 
+  /// Transferred by Avetti Answer (the SIP caller is the receptionist line).
+  bool get fromAvetti => avettiCallId != null || hasDetails;
+
   /// Worth asking Avetti Answer about.
   bool get canLookup => avettiCallId != null || twilioCallSid != null;
   bool get hasDetails => name != null || number != null || reason != null;
@@ -79,9 +82,7 @@ class ActiveCall {
   CallerInfo caller = CallerInfo();
 
   String get displayName {
-    if (caller.name != null) return caller.name!;
     if (peerName.isNotEmpty) return peerName;
-    if (caller.number != null) return caller.number!;
     // sip:1001@pbx.example.com -> 1001
     final m = RegExp(r'^sips?:([^@;>]+)').firstMatch(peerUri);
     return m?.group(1) ?? peerUri;
@@ -106,6 +107,7 @@ class CallRecord {
     this.callerName,
     this.callerNumber,
     this.reason,
+    this.viaAvetti = false,
   });
 
   final String peerUri;
@@ -118,6 +120,9 @@ class CallRecord {
   final String? callerName;
   final String? callerNumber; // the real customer number from Avetti Answer
   final String? reason;
+
+  /// Transferred by Avetti Answer (peerUri is then the receptionist line).
+  final bool viaAvetti;
 
   /// What to dial to call this person back: the real customer number when
   /// Avetti Answer gave one, else the SIP address the call came from.
@@ -134,12 +139,11 @@ class CallRecord {
         callerName: c.caller.name,
         callerNumber: c.caller.number,
         reason: c.caller.reason,
+        viaAvetti: c.caller.fromAvetti,
       );
 
   String get displayName {
-    if (callerName != null) return callerName!;
     if (peerName.isNotEmpty) return peerName;
-    if (callerNumber != null) return callerNumber!;
     final m = RegExp(r'^sips?:([^@;>]+)').firstMatch(peerUri);
     return m?.group(1) ?? peerUri;
   }
@@ -155,6 +159,7 @@ class CallRecord {
         if (callerName != null) 'callerName': callerName,
         if (callerNumber != null) 'callerNumber': callerNumber,
         if (reason != null) 'reason': reason,
+        if (viaAvetti) 'viaAvetti': true,
       };
 
   factory CallRecord.fromJson(Map<String, dynamic> j) => CallRecord(
@@ -168,6 +173,7 @@ class CallRecord {
         callerName: j['callerName'] as String?,
         callerNumber: j['callerNumber'] as String?,
         reason: j['reason'] as String?,
+        viaAvetti: j['viaAvetti'] == true || j['callerName'] != null || j['callerNumber'] != null,
       );
 
   static List<CallRecord> listFromJson(String s) =>

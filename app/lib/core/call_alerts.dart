@@ -96,8 +96,16 @@ class CallAlerts {
   final _shownText = <String, String>{};
 
   /// Notification text: who is calling, and why when Avetti Answer said.
-  String _text(ActiveCall c) =>
-      c.caller.reason == null ? c.displayName : '${c.displayName}\n${c.caller.reason}';
+  String _text(ActiveCall c) {
+    final i = c.caller;
+    if (!i.fromAvetti) return c.displayName;
+    return [
+      c.displayName,
+      'Caller Name: ${i.name ?? 'not provided'}',
+      "Caller's Number: ${i.number ?? 'not provided'}",
+      if (i.reason != null) 'Reason: ${i.reason}',
+    ].join('\n');
+  }
 
   Future<void> _update(ActiveCall c) async {
     _log('caller details arrived: updating the notification');
