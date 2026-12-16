@@ -33,6 +33,9 @@ ANDROID_PERMS = [
     "android.permission.POST_NOTIFICATIONS",      # incoming-call notification
     "android.permission.USE_FULL_SCREEN_INTENT",  # ...shown full screen when locked
     "android.permission.VIBRATE",
+    "android.permission.FOREGROUND_SERVICE",               # stay reachable in the background
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
 ]
 
 
@@ -77,6 +80,25 @@ def android_activity_lockscreen(t: str) -> str:
 
 edit(APP / "android/app/src/main/AndroidManifest.xml", android_activity_lockscreen)
 
+
+def android_keepalive_service(t: str) -> str:
+    # foreground service that keeps the SIP connection alive in the background
+    if "KeepAliveService" in t:
+        return t
+    svc = ('        <service\n'
+           '            android:name=".KeepAliveService"\n'
+           '            android:exported="false"\n'
+           '            android:foregroundServiceType="specialUse">\n'
+           '            <property\n'
+           '                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\n'
+           '                android:value="Keeps the SIP connection to the phone system open'
+           ' so incoming VoIP calls can ring"/>\n'
+           '        </service>\n')
+    return t.replace("    </application>", svc + "    </application>", 1)
+
+
+edit(APP / "android/app/src/main/AndroidManifest.xml", android_keepalive_service)
+
 # MainActivity with the incoming-call notification (scripts/android/MainActivity.kt)
 for kt in (APP / "android/app/src/main").glob("**/MainActivity.kt"):
     pkg = re.search(r"^package\s+(\S+)", kt.read_text(), re.M)
@@ -84,6 +106,14 @@ for kt in (APP / "android/app/src/main").glob("**/MainActivity.kt"):
     if pkg:
         src = re.sub(r"^package\s+\S+", f"package {pkg.group(1)}", src, count=1, flags=re.M)
     edit(kt, lambda _t, s=src: s)
+    # the background service lives next to MainActivity, same package
+    svc = (Path(__file__).parent / "android" / "KeepAliveService.kt").read_text()
+    if pkg:
+        svc = re.sub(r"^package\s+\S+", f"package {pkg.group(1)}", svc, count=1, flags=re.M)
+    svc_path = kt.parent / "KeepAliveService.kt"
+    if not svc_path.exists() or svc_path.read_text() != svc:
+        svc_path.write_text(svc)
+        changed.append(str(svc_path.relative_to(APP)))
 edit(APP / "android/app/build.gradle.kts", android_gradle)
 edit(APP / "android/app/build.gradle", android_gradle)
 

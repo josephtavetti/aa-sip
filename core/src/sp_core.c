@@ -1282,3 +1282,54 @@ SP_API int sp_set_sip_trace(int enabled)
 	struct args a = { .i = enabled };
 	return run(do_set_sip_trace, &a);
 }
+
+
+/* ---- network change ------------------------------------------------- */
+
+static bool net_add_if(const char *ifname, const struct sa *sa, void *arg)
+{
+	struct network *net = arg;
+
+	if (!sa_isset(sa, SA_ADDR) || sa_is_loopback(sa) ||
+	    sa_is_linklocal(sa))
+		return false;
+
+	(void)net_add_address_ifname(net, sa, ifname);
+	return false;
+}
+
+
+/* The device moved to another network (Wi-Fi <-> mobile data, new Wi-Fi):
+   old TCP/TLS connections are dead even if no RST arrived. Re-read the
+   local addresses, refresh DNS, rebuild the SIP transports and register
+   again right away instead of waiting for the next keep-alive to fail. */
+static int do_network_changed(struct args *a)
+{
+	struct network *net = baresip_network();
+	int err;
+	(void)a;
+
+	info("sp_core: network changed: re-reading addresses and"
+	     " registering again\n");
+
+	/* a fixed interface/address in the config stays as configured */
+	if (!str_isset(conf_config()->net.ifname)) {
+		(void)net_flush_addresses(net);
+		(void)net_if_apply(net_add_if, net);
+	}
+	net_dns_refresh(net);
+
+	ka_close();   /* flows are learned again from the REGISTER 2xx */
+
+	err = uag_reset_transp(true, true);
+	if (err)
+		warning("sp_core: network changed: could not reset SIP"
+			" transports (%m)\n", err);
+	return err;
+}
+
+
+SP_API int sp_network_changed(void)
+{
+	return run(do_network_changed, NULL);
+}

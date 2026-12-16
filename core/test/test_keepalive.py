@@ -5,7 +5,9 @@ same code). Checks that:
      (so routers don't drop it and incoming calls can still arrive), and
   2. if the server/router closes that connection, the app registers again
      right away over a new one.
-Takes about 65 s (pings every 25 s).
+  3. after sp_network_changed() it registers again on a new connection
+     within seconds.
+Takes about 70 s (pings every 25 s).
 
 usage: test_keepalive.py path/to/libsoftphone_core.so
 """
@@ -101,6 +103,13 @@ conns[0]["sock"].close()
 time.sleep(31)
 check(len(conns) >= 2 and conns[-1]["registers"] >= 1,
       "registered again on a new connection after it was dropped")
+
+# phone switched networks: the app is told and must reconnect right away
+before = len(conns)
+check(lib.sp_network_changed() == 0, "network change accepted")
+time.sleep(3)
+check(len(conns) > before and conns[-1]["registers"] >= 1,
+      "registered again on a new connection right after a network change")
 lib.sp_stop()
 print("PASS: keep-alive" if ok else "FAILED")
 sys.exit(0 if ok else 1)

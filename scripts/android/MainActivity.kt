@@ -9,6 +9,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +30,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var pendingAction: Map<String, String>? = null
+    private var background: MethodChannel? = null
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private val main = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -48,7 +59,98 @@ class MainActivity : FlutterActivity() {
             }
         }
         channel = ch
+        setUpBackground(flutterEngine)
         handleIntent(intent)
+    }
+
+    // ---- staying reachable in the background ("avetti/background") -------
+
+    private fun setUpBackground(engine: FlutterEngine) {
+        val bg = MethodChannel(engine.dartExecutor.binaryMessenger, "avetti/background")
+        bg.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startService" -> {
+                    try {
+                        startForegroundService(Intent(this, KeepAliveService::class.java))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false) // e.g. not allowed from the background
+                    }
+                }
+                "stopService" -> {
+                    stopService(Intent(this, KeepAliveService::class.java))
+                    result.success(null)
+                }
+                "isIgnoringBatteryOptimizations" -> result.success(ignoringBattery())
+                "requestIgnoreBatteryOptimizations" -> {
+                    if (!ignoringBattery()) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                                .setData(Uri.parse("package:$packageName")))
+                        } catch (e: Exception) {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        background = bg
+        watchNetwork()
+    }
+
+    private fun ignoringBattery(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isIgnoringBatteryOptimizations(packageName)
+
+    /** Tell Dart when the phone moves to another network (Wi-Fi <-> mobile data,
+     *  another Wi-Fi), so the app reconnects to Twilio right away. */
+    private fun watchNetwork() {
+        if (netCallback != null) return
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
+            private var lost = false
+
+            override fun onAvailable(network: Network) {
+                val changed = (current != null && current != network) || lost
+                current = network
+                lost = false
+                if (changed) notifyChanged()
+            }
+
+            override fun onLost(network: Network) {
+                if (network == current) lost = true
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+            netCallback = cb
+        } catch (e: Exception) {
+            // no network callback: the keep-alive still notices dead connections
+        }
+    }
+
+    private val sendChanged = Runnable { background?.invokeMethod("networkChanged", null) }
+
+    private fun notifyChanged() {
+        main.removeCallbacks(sendChanged)
+        main.postDelayed(sendChanged, 1500) // let the new network settle (DNS, routes)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        netCallback?.let {
+            try {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                    .unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+            }
+        }
+        netCallback = null
+        main.removeCallbacks(sendChanged)
+        background = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {

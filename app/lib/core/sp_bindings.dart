@@ -65,7 +65,8 @@ class SpBindings {
         transfer = _str2(lib, 'sp_transfer'),
         transferAttended = _str2(lib, 'sp_transfer_attended'),
         setDnd = _int1(lib, 'sp_set_dnd'),
-        setSipTrace = _int1(lib, 'sp_set_sip_trace');
+        setSipTrace = _int1(lib, 'sp_set_sip_trace'),
+        networkChanged = lib.lookupFunction<Int32 Function(), int Function()>('sp_network_changed');
 
   static SpBindings? _instance;
   static SpBindings get instance => _instance ??= SpBindings._(_openCore());
@@ -75,6 +76,7 @@ class SpBindings {
   final void Function(Pointer<Utf8>) freeString;
   final int Function(Pointer<Utf8>, Pointer<Utf8>,
       Pointer<NativeFunction<SpEventCallbackNative>>) start;
+  final int Function() networkChanged;
   final void Function() stop;
   final int Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, int)
       accountAdd;

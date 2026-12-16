@@ -106,6 +106,10 @@ SP_API int  sp_set_dnd(int enabled);
  *  Event: {"type":"SIP","text":"SEND TLS 1.2.3.4:5061 -> ...\nREGISTER ..."} */
 SP_API int  sp_set_sip_trace(int enabled);
 
+/** Call when the device switched networks (Wi-Fi <-> mobile data etc.):
+ *  rebuilds the SIP transports and registers again immediately. */
+SP_API int  sp_network_changed(void);
+
 #ifdef __cplusplus
 }
 #endif

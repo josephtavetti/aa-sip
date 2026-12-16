@@ -257,6 +257,14 @@ class SoftphoneEngine extends ChangeNotifier {
         if (pw.runes.any((r) => r > 127)) ' contains non-ASCII characters',
       ].join(',');
 
+  /// The phone switched networks: register again on the new one right away.
+  void networkChanged() {
+    if (!_running) return;
+    _log('Network changed: reconnecting to the SIP server');
+    final rc = _sp.networkChanged();
+    if (rc != 0) _log('Network change: reconnect returned $rc (will retry on the next keep-alive)');
+  }
+
   Future<void> setDnd(bool value) async {
     dnd = value;
     if (_running) _sp.setDnd(value ? 1 : 0);

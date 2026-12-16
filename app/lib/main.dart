@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import 'core/android_background.dart';
 import 'core/app_log.dart';
 import 'core/avetti_answer.dart';
 import 'core/call_alerts.dart';
@@ -60,9 +61,12 @@ Future<void> main() async {
 
   final engine = SoftphoneEngine()..callerLookup = auth.lookupCall;
   await engine.loadAppearance();
+  // Android: stay reachable in the background, reconnect on network change
+  background = AndroidBackground(onNetworkChanged: engine.networkChanged);
   if (auth.signedIn) {
     await engine.start();
     unawaited(auth.recheck());
+    unawaited(background!.start());
   }
 
   // ring/notify about incoming calls while the app is in the background
@@ -86,6 +90,7 @@ class SoftphoneApp extends StatefulWidget {
 }
 
 CallAlerts? callAlerts;
+AndroidBackground? background;
 
 class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver {
   late final AvettiAuth _auth;
@@ -109,9 +114,11 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
     final engine = context.read<SoftphoneEngine>();
     if (_auth.signedIn && !engine.running) {
       engine.start();
+      background?.start();
     } else if (!_auth.signedIn && engine.running) {
       AppLog.instance.add('Stopping SIP after sign-out');
       engine.shutdown();
+      background?.stop();
     }
   }
 
@@ -121,6 +128,7 @@ class _SoftphoneAppState extends State<SoftphoneApp> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) _auth.recheck();
     if (state == AppLifecycleState.detached) {
       context.read<SoftphoneEngine>().shutdown();
+      background?.stop();
     }
   }
 
