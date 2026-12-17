@@ -189,7 +189,7 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Row(children: [
                     SizedBox(
-                      width: 108,
+                      width: 120,
                       child: DropdownButtonFormField<String>(
                         value: phoneLabels.contains(r.label) ? r.label : 'Other',
                         isExpanded: true,
