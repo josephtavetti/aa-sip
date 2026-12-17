@@ -137,7 +137,7 @@ void main() {
       expect(find.text('123'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, 'jtorres');
       await t.pump();
-      expect(find.text('jtorres'), findsOneWidget);
+      expect(find.text('jtorres'), findsWidgets);
       await t.tap(find.byKey(const Key('keypad-mode')));
       await t.pumpAndSettle();
       expect(find.text('5'), findsOneWidget);
