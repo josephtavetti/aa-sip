@@ -189,7 +189,7 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Row(children: [
                     SizedBox(
-                      width: 116,
+                      width: 108,
                       child: DropdownButtonFormField<String>(
                         value: phoneLabels.contains(r.label) ? r.label : 'Other',
                         isExpanded: true,
@@ -209,7 +209,6 @@ class _ContactEditScreenState extends State<ContactEditScreen> {
                         decoration: const InputDecoration(
                           labelText: 'Phone number',
                           hintText: '+1 647 555 1234',
-                          prefixIcon: Icon(Icons.call_outlined),
                         ),
                       ),
                     ),
