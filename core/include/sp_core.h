@@ -110,6 +110,10 @@ SP_API int  sp_set_sip_trace(int enabled);
  *  rebuilds the SIP transports and registers again immediately. */
 SP_API int  sp_network_changed(void);
 
+/** Tests only: moves the wall clock used for keep-alive and
+ *  re-registration checks forward by the given number of seconds. */
+SP_API int  sp_test_clock_skew(int seconds);
+
 #ifdef __cplusplus
 }
 #endif

@@ -7,7 +7,11 @@ same code). Checks that:
      right away over a new one.
   3. after sp_network_changed() it registers again on a new connection
      within seconds.
-Takes about 70 s (pings every 25 s).
+  4. it registers again when the registration is due by the wall clock,
+     even if its own timer hasn't fired (the timer clock can stop while the
+     device sleeps or macOS App Nap holds the app back).
+  5. after the device was asleep, it reconnects and registers again.
+Takes about 2.5 minutes (pings every 25 s).
 
 usage: test_keepalive.py path/to/libsoftphone_core.so
 """
@@ -60,7 +64,7 @@ def serve(c):
                                    if "expires=0" not in x)
             c.sendall((
                 "SIP/2.0 200 OK\r\n%s;received=127.0.0.1\r\n%s\r\n%s;tag=t1\r\n%s\r\n%s\r\n%s\r\n"
-                "Content-Length: 0\r\n\r\n"
+                "Expires: 100\r\nContent-Length: 0\r\n\r\n"
                 % (h("Via"), h("From"), h("To"), h("Call-ID"), h("CSeq"), contacts)).encode())
 
 
@@ -110,6 +114,23 @@ check(lib.sp_network_changed() == 0, "network change accepted")
 time.sleep(3)
 check(len(conns) > before and conns[-1]["registers"] >= 1,
       "registered again on a new connection right after a network change")
+
+# registration due by the wall clock (server granted 100 s) before the
+# app's own timer (90 % of 600 s) fires
+c = conns[-1]
+regs = c["registers"]
+check(lib.sp_test_clock_skew(45) == 0, "clock moved on 45 s")
+time.sleep(53)
+check(conns[-1] is c and c["registers"] > regs,
+      "registered again when due by the wall clock (%d -> %d)" % (regs, c["registers"]))
+
+# the computer slept for 10 minutes and the timer clock stood still
+before = len(conns)
+check(lib.sp_test_clock_skew(600) == 0, "clock moved on 600 s")
+time.sleep(28)
+check(len(conns) > before and conns[-1]["registers"] >= 1,
+      "reconnected and registered again after sleeping")
+
 lib.sp_stop()
 print("PASS: keep-alive" if ok else "FAILED")
 sys.exit(0 if ok else 1)

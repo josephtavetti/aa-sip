@@ -158,7 +158,13 @@ edit(APP / "ios/Runner/Info.plist", plist_add({
     "NSMicrophoneUsageDescription": MIC,
     "UIBackgroundModes": "<array>\n\t\t<string>audio</string>\n\t\t<string>voip</string>\n\t</array>",
 }))
-edit(APP / "macos/Runner/Info.plist", plist_add({"NSMicrophoneUsageDescription": MIC}))
+# NSAppSleepDisabled: macOS App Nap must not hold the app back while it's in
+# the background, or its keep-alive and re-registration stop and calls can't
+# reach it (other softphones do the same).
+edit(APP / "macos/Runner/Info.plist", plist_add({
+    "NSMicrophoneUsageDescription": MIC,
+    "NSAppSleepDisabled": "<true/>",
+}))
 
 
 def plist_set_string(key: str, value: str):

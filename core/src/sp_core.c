@@ -336,10 +336,25 @@ struct ka_flow {
 	enum sip_transp tp;
 	struct sa dst;     /* server end of the registration connection */
 	struct sa laddr;   /* our end of it */
+	uint64_t reg_rt;   /* wall-clock time of the last REGISTER 2xx [us] */
+	uint32_t expires;  /* registration interval [s] */
 };
 
 static struct list ka_flows;
 static struct tmr ka_tmr;
+static uint64_t ka_last_rt;    /* wall-clock time of the last tick [us] */
+static int64_t ka_rt_skew;     /* test hook: added to the wall clock [us] */
+
+static int do_network_changed(struct args *a);
+
+
+/* The SIP timers run on a clock that may stop while the computer or phone
+   sleeps (or while macOS App Nap holds the app back), but the server's
+   registration expires on the wall clock. So check the wall clock too. */
+static uint64_t ka_now_rt(void)
+{
+	return tmr_jiffies_rt_usec() + ka_rt_skew;
+}
 
 
 static void ka_destructor(void *arg)
@@ -379,9 +394,24 @@ static int ka_connh(struct sa *laddr, const struct sa *dst, struct mbuf *mb,
 
 static void ka_tick(void *arg)
 {
-	struct le *le = list_head(&ka_flows);
+	struct le *le;
+	uint64_t now = ka_now_rt();
+	bool slept = ka_last_rt &&
+		now > ka_last_rt + 3ULL * KA_INTERVAL_MS * 1000;
 	(void)arg;
 
+	ka_last_rt = now;
+
+	/* Much more time passed than one tick: the device was asleep. The
+	   connection and even the network may be gone, and the server may
+	   already have dropped the registration: reconnect and register. */
+	if (slept && !uag_call_count()) {
+		info("sp_core: device was asleep, reconnecting\n");
+		(void)do_network_changed(NULL);   /* restarts keep-alive */
+		return;
+	}
+
+	le = list_head(&ka_flows);
 	while (le) {
 		struct ka_flow *f = le->data;
 		struct ua *ua = uag_find_aor(f->aor);
@@ -396,6 +426,16 @@ static void ka_tick(void *arg)
 		}
 		if (!ua_isregistered(ua))
 			continue;
+
+		/* registration due by the wall clock (90 %, as for the timer) */
+		if (f->expires &&
+		    now > f->reg_rt + f->expires * 900000ULL) {
+			info("sp_core: %s: registration due, registering"
+			     " again\n", f->aor);
+			f->reg_rt = now;
+			(void)ua_register(ua);
+			continue;
+		}
 
 		mb = mbuf_alloc(4);
 		if (!mb)
@@ -466,9 +506,16 @@ static void ka_learn(enum sip_transp tp, const struct sa *src,
 		list_append(&ka_flows, &f->le, f);
 	}
 
-	f->tp    = tp;
-	f->dst   = *src;
-	f->laddr = *dst;
+	f->tp      = tp;
+	f->dst     = *src;
+	f->laddr   = *dst;
+	f->reg_rt  = ka_now_rt();
+	f->expires = account_regint(ua_account(ua));
+	if (pl_isset(&msg->expires) && pl_u32(&msg->expires) &&
+	    pl_u32(&msg->expires) < f->expires)
+		f->expires = pl_u32(&msg->expires);
+	if (!ka_last_rt)
+		ka_last_rt = f->reg_rt;
 
 	if (!tmr_isrunning(&ka_tmr))
 		tmr_start(&ka_tmr, KA_INTERVAL_MS, ka_tick, NULL);
@@ -484,6 +531,7 @@ static void ka_close(void)
 {
 	tmr_cancel(&ka_tmr);
 	list_flush(&ka_flows);
+	ka_last_rt = 0;
 }
 
 
@@ -1372,4 +1420,18 @@ static int do_network_changed(struct args *a)
 SP_API int sp_network_changed(void)
 {
 	return run(do_network_changed, NULL);
+}
+
+
+/* Tests only: move the wall clock used by the keep-alive checks. */
+static int do_clock_skew(struct args *a)
+{
+	ka_rt_skew += (int64_t)a->i * 1000000;
+	return 0;
+}
+
+SP_API int sp_test_clock_skew(int seconds)
+{
+	struct args a = { .i = seconds };
+	return run(do_clock_skew, &a);
 }
