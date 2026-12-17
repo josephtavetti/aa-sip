@@ -188,6 +188,13 @@ void main() {
     testWidgets('home $m', (t) async {
       await shot(t, '01_keypad_phone_$m', phone,
           () => _app(_engine(), const HomeScreen(), dark), dark: dark);
+      await shot(t, '01_keypad_typing_phone_$m', phone,
+          () => _app(_engine(), const HomeScreen(), dark), before: (t) async {
+        await t.tap(find.byKey(const Key('keypad-mode')));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField).first, 'jtorres');
+        await t.pumpAndSettle();
+      });
       await shot(t, '02_keypad_desktop_$m', desktop,
           () => _app(_engine(), const HomeScreen(), dark), dark: dark);
     });

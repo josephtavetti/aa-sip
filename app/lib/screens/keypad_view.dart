@@ -26,6 +26,24 @@ class KeypadViewState extends State<KeypadView> {
   final _focus = FocusNode();
   String? _accountId;
 
+  /// ABC mode: the device keyboard instead of the dialpad, to type a SIP
+  /// username or address. The dialpad stays the default.
+  bool _typing = false;
+
+  void _setTyping(bool on) {
+    if (on == _typing) return;
+    setState(() => _typing = on);
+    if (on) {
+      // reconnect the input so the new keyboard type (text) takes effect
+      _focus.unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    } else if (!_desktop) {
+      _focus.unfocus(); // hide the phone keyboard, back to the dialpad
+    }
+  }
+
   static bool get _desktop =>
       !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
 
@@ -111,8 +129,14 @@ class KeypadViewState extends State<KeypadView> {
                     focusNode: _focus,
                     autofocus: _desktop,
                     textAlign: TextAlign.center,
-                    // the on-screen keypad is the input on phones; still allows paste
-                    keyboardType: _desktop ? TextInputType.phone : TextInputType.none,
+                    // phones: the on-screen dialpad is the input (paste still works);
+                    // ABC switches to the device keyboard for SIP usernames
+                    keyboardType: _typing
+                        ? TextInputType.emailAddress
+                        : (_desktop ? TextInputType.phone : TextInputType.none),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.go,
                     inputFormatters: [
                       FilteringTextInputFormatter.deny(RegExp(r'[\n\r\t]')),
                     ],
@@ -137,10 +161,14 @@ class KeypadViewState extends State<KeypadView> {
                 ),
                 SizedBox(
                   height: keySize * 0.3 + 4,
-                  child: _desktop
-                      ? Text('Type on your keyboard and press Enter to call',
-                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
-                      : null,
+                  child: _typing
+                      ? Text('Type a SIP username or address',
+                          key: const Key('typing-hint'),
+                          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))
+                      : _desktop
+                          ? Text('Type on your keyboard and press Enter to call',
+                              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
+                          : null,
                 ),
                 // shrinks to fit short windows instead of overflowing
                 Flexible(
@@ -150,12 +178,22 @@ class KeypadViewState extends State<KeypadView> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Dialpad(onKey: _press, keySize: keySize),
-                        SizedBox(height: keySize * 0.32),
+                        if (!_typing) ...[
+                          Dialpad(onKey: _press, keySize: keySize),
+                          SizedBox(height: keySize * 0.32),
+                        ],
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            SizedBox(width: keySize * 1.36 + keySize * 0.36),
+                            SizedBox(
+                              width: keySize * 1.36 + keySize * 0.36,
+                              child: Center(
+                                child: _ModeButton(
+                                  typing: _typing,
+                                  onTap: () => _setTyping(!_typing),
+                                ),
+                              ),
+                            ),
                             CallActionButton(
                               color: Brand.green,
                               icon: Icons.call_rounded,
@@ -192,6 +230,36 @@ class KeypadViewState extends State<KeypadView> {
           ),
         );
       }),
+    );
+  }
+}
+
+/// ABC (show the device keyboard) / 123 (back to the dialpad).
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({required this.typing, required this.onTap});
+
+  final bool typing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: typing ? 'Show keypad' : 'Show keyboard',
+      child: InkResponse(
+        key: const Key('keypad-mode'),
+        onTap: onTap,
+        radius: 32,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(typing ? Icons.dialpad_rounded : Icons.keyboard_outlined, size: 26, color: color),
+            const SizedBox(height: 2),
+            Text(typing ? '123' : 'ABC',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.4, color: color)),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -124,6 +124,28 @@ void main() {
     }
   }
 
+  for (final size in [const Size(390, 844), const Size(360, 640), const Size(1100, 720)]) {
+    testWidgets('keypad ABC/123 toggle at ${size.width.toInt()}', (t) async {
+      await _size(t, size);
+      await t.pumpWidget(_app(_engine(), const HomeScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('5'), findsOneWidget); // dialpad shown by default
+      await t.tap(find.byKey(const Key('keypad-mode')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('typing-hint')), findsOneWidget);
+      expect(find.text('5'), findsNothing);
+      expect(find.text('123'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'jtorres');
+      await t.pump();
+      expect(find.text('jtorres'), findsOneWidget);
+      await t.tap(find.byKey(const Key('keypad-mode')));
+      await t.pumpAndSettle();
+      expect(find.text('5'), findsOneWidget);
+      expect(find.text('ABC'), findsWidgets);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('appearance menu switches to dark mode', (t) async {
     await _size(t, _phone);
     final e = _engine();
