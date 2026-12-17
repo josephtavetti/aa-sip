@@ -492,7 +492,10 @@ static void ka_close(void)
 /*
  * The app rings while a call is incoming: a two-note ring normally, or a
  * soft double beep ("call waiting") when another call is already in
- * progress. The tones are generated here, so there is no sound file to
+ * progress. While an outgoing call rings at the other end without early
+ * media (SIP 180, e.g. SIP-to-SIP calls), the caller hears a ringback tone
+ * in the call audio device (earphones); a 183 with audio from the network
+ * replaces it. The tones are generated here, so there is no sound file to
  * ship or license.
  */
 enum { RING_SRATE = 16000 };
@@ -500,7 +503,9 @@ enum { RING_SRATE = 16000 };
 static struct play *ring_play;
 static struct mbuf *ring_tone;      /* normal ring */
 static struct mbuf *ring_wait_tone; /* call waiting */
-static bool ring_waiting;           /* which one ring_play is playing */
+static struct mbuf *ring_back_tone; /* caller side: the other end rings */
+enum ring_kind { RING_NONE, RING_NORMAL, RING_WAIT, RING_BACK };
+static enum ring_kind ring_kind;    /* which one ring_play is playing */
 static struct tmr ring_tmr;
 
 /* Appends `ms` of the given frequencies (0 = silence) with soft edges. */
@@ -536,12 +541,16 @@ static int ring_tones_make(void)
 {
 	int err = 0;
 
-	if (ring_tone && ring_wait_tone)
+	if (ring_tone && ring_wait_tone && ring_back_tone)
 		return 0;
 
+	ring_tone = mem_deref(ring_tone);
+	ring_wait_tone = mem_deref(ring_wait_tone);
+	ring_back_tone = mem_deref(ring_back_tone);
 	ring_tone = mbuf_alloc(RING_SRATE * 2 * 4);
 	ring_wait_tone = mbuf_alloc(RING_SRATE * 2 * 4);
-	if (!ring_tone || !ring_wait_tone)
+	ring_back_tone = mbuf_alloc(RING_SRATE * 2 * 6);
+	if (!ring_tone || !ring_wait_tone || !ring_back_tone)
 		return ENOMEM;
 
 	/* ring: C5+E5 chord, twice, then a pause (3.2 s cycle) */
@@ -556,8 +565,14 @@ static int ring_tones_make(void)
 	err |= tone_add(ring_wait_tone, 440, 0, 0.18, 150);
 	err |= tone_add(ring_wait_tone, 0, 0, 0, 3000);
 
+	/* ringback: the familiar North American ring, 440+480 Hz,
+	   2 s on, 4 s off */
+	err |= tone_add(ring_back_tone, 440, 480, 0.16, 2000);
+	err |= tone_add(ring_back_tone, 0, 0, 0, 4000);
+
 	ring_tone->pos = 0;
 	ring_wait_tone->pos = 0;
+	ring_back_tone->pos = 0;
 	return err;
 }
 
@@ -565,6 +580,7 @@ static int ring_tones_make(void)
 static void ring_stop(void)
 {
 	ring_play = mem_deref(ring_play);
+	ring_kind = RING_NONE;
 }
 
 
@@ -580,11 +596,13 @@ static bool any_call_in(enum call_state st)
 }
 
 
-/* Start, switch or stop the ringtone to match the current calls. */
+/* Start, switch or stop the ringtone / ringback to match the calls. */
 static void ring_update_now(void *arg)
 {
 	const struct config *cfg = conf_config();
 	bool incoming, busy;
+	enum ring_kind want;
+	struct mbuf *tone;
 	const char *mod, *dev;
 	int err;
 	(void)arg;
@@ -595,28 +613,49 @@ static void ring_update_now(void *arg)
 	       any_call_in(CALL_STATE_OUTGOING) ||
 	       any_call_in(CALL_STATE_RINGING);
 
-	if (!incoming) {
+	if (incoming)
+		want = busy ? RING_WAIT : RING_NORMAL;
+	else if (any_call_in(CALL_STATE_RINGING) &&
+		 !any_call_in(CALL_STATE_ESTABLISHED))
+		want = RING_BACK;   /* 180 without early media */
+	else
+		want = RING_NONE;
+
+	if (want == RING_NONE) {
 		ring_stop();
 		return;
 	}
-	if (ring_play && ring_waiting == busy)
+	if (ring_play && ring_kind == want)
 		return; /* already playing the right one */
 
 	ring_stop();
 	if (ring_tones_make())
 		return;
 
-	mod = cfg->audio.alert_mod[0] ? cfg->audio.alert_mod
-				      : cfg->audio.play_mod;
-	dev = cfg->audio.alert_mod[0] ? cfg->audio.alert_dev
-				      : cfg->audio.play_dev;
+	if (want == RING_BACK) {
+		/* in the call audio device, like the network's ringback */
+		tone = ring_back_tone;
+		mod = cfg->audio.play_mod;
+		dev = cfg->audio.play_dev;
+	}
+	else {
+		tone = want == RING_WAIT ? ring_wait_tone : ring_tone;
+		mod = cfg->audio.alert_mod[0] ? cfg->audio.alert_mod
+					      : cfg->audio.play_mod;
+		dev = cfg->audio.alert_mod[0] ? cfg->audio.alert_dev
+					      : cfg->audio.play_dev;
+	}
 
-	err = play_tone(&ring_play, baresip_player(),
-			busy ? ring_wait_tone : ring_tone, RING_SRATE, 1,
+	err = play_tone(&ring_play, baresip_player(), tone, RING_SRATE, 1,
 			-1, mod, dev);
-	if (err)
-		warning("sp_core: could not play ringtone (%m)\n", err);
-	ring_waiting = busy;
+	if (err) {
+		warning("sp_core: could not play %s (%m)\n",
+			want == RING_BACK ? "ringback" : "ringtone", err);
+		return;
+	}
+	ring_kind = want;
+	if (want == RING_BACK)
+		info("sp_core: other end is ringing: playing ringback\n");
 }
 
 
@@ -633,6 +672,7 @@ static void ring_close(void)
 	ring_stop();
 	ring_tone = mem_deref(ring_tone);
 	ring_wait_tone = mem_deref(ring_wait_tone);
+	ring_back_tone = mem_deref(ring_back_tone);
 }
 
 
