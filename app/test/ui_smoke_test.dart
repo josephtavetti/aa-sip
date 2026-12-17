@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:softphone/core/contact_book.dart';
 import 'package:softphone/core/softphone_engine.dart';
+import 'package:softphone/models/contact.dart';
 import 'package:softphone/models/account.dart';
 import 'package:softphone/models/call.dart';
 import 'package:softphone/screens/about_screen.dart';
@@ -46,9 +48,34 @@ SoftphoneEngine _engine({bool withData = true}) {
   return e;
 }
 
-Widget _app(SoftphoneEngine e, Widget home, {bool dark = false}) =>
-    ChangeNotifierProvider.value(
-      value: e,
+
+ContactBook _contacts({bool empty = false}) => ContactBook()
+  ..seed(empty
+      ? []
+      : [
+          Contact(id: 'c1', name: 'Ana Reyes', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'ana.reyes'),
+            ContactEntry(kind: ContactKind.phone, value: '+63 917 123 4567', label: 'Mobile'),
+          ]),
+          Contact(id: 'c2', name: 'David Sopuch', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'dsopuch4'),
+          ]),
+          Contact(id: 'c3', name: 'Jane Doe', company: 'Acme Inc.', notes: 'Billing contact at Acme', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'janedoe'),
+            ContactEntry(kind: ContactKind.phone, value: '+1 647 555 1234', label: 'Mobile'),
+            ContactEntry(kind: ContactKind.phone, value: '+1 416 555 0199', label: 'Work'),
+          ]),
+          Contact(id: 'c4', name: 'Maria Santos', entries: [
+            ContactEntry(kind: ContactKind.phone, value: '+1 647 215 5895', label: 'Mobile'),
+          ]),
+        ]);
+
+Widget _app(SoftphoneEngine e, Widget home, {bool dark = false, ContactBook? contacts}) =>
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: e),
+        ChangeNotifierProvider.value(value: contacts ?? _contacts()),
+      ],
       child: MaterialApp(
         theme: Brand.light(),
         darkTheme: Brand.dark(),
@@ -78,7 +105,7 @@ void main() {
         await t.pumpWidget(_app(_engine(), const HomeScreen(), dark: dark));
         await t.pump();
         expect(find.text('dsopuch-egypt'), findsWidgets);
-        for (final tab in ['Recents', 'Accounts', 'Keypad']) {
+        for (final tab in ['Recents', 'Contacts', 'Accounts', 'Keypad']) {
           await t.tap(find.text(tab).last);
           await t.pump(const Duration(milliseconds: 300));
         }

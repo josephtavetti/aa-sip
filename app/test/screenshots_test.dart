@@ -13,7 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:softphone/core/avetti_answer.dart';
+import 'package:softphone/core/contact_book.dart';
 import 'package:softphone/core/softphone_engine.dart';
+import 'package:softphone/models/contact.dart';
+import 'package:softphone/screens/contact_detail_screen.dart';
+import 'package:softphone/screens/contact_edit_screen.dart';
 import 'package:softphone/models/account.dart';
 import 'package:softphone/models/call.dart';
 import 'package:softphone/screens/about_screen.dart';
@@ -76,8 +80,33 @@ SoftphoneEngine _engine({bool data = true}) {
   return e;
 }
 
-Widget _app(SoftphoneEngine e, Widget home, bool dark) => ChangeNotifierProvider.value(
-      value: e,
+
+ContactBook _contacts({bool empty = false}) => ContactBook()
+  ..seed(empty
+      ? []
+      : [
+          Contact(id: 'c1', name: 'Ana Reyes', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'ana.reyes'),
+            ContactEntry(kind: ContactKind.phone, value: '+63 917 123 4567', label: 'Mobile'),
+          ]),
+          Contact(id: 'c2', name: 'David Sopuch', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'dsopuch4'),
+          ]),
+          Contact(id: 'c3', name: 'Jane Doe', company: 'Acme Inc.', notes: 'Billing contact at Acme', entries: [
+            ContactEntry(kind: ContactKind.sip, value: 'janedoe'),
+            ContactEntry(kind: ContactKind.phone, value: '+1 647 555 1234', label: 'Mobile'),
+            ContactEntry(kind: ContactKind.phone, value: '+1 416 555 0199', label: 'Work'),
+          ]),
+          Contact(id: 'c4', name: 'Maria Santos', entries: [
+            ContactEntry(kind: ContactKind.phone, value: '+1 647 215 5895', label: 'Mobile'),
+          ]),
+        ]);
+
+Widget _app(SoftphoneEngine e, Widget home, bool dark, {ContactBook? contacts}) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: e),
+        ChangeNotifierProvider.value(value: contacts ?? _contacts()),
+      ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: Brand.light(),
@@ -207,6 +236,38 @@ void main() {
       await shot(t, '04_accounts_phone_$m', phone, () => _app(_engine(), const HomeScreen(), dark),
           before: (t) async {
         await t.tap(find.text('Accounts').last);
+        await t.pumpAndSettle();
+      });
+    });
+    testWidgets('contacts $m', (t) async {
+      await shot(t, '10_contacts_phone_$m', phone, () => _app(_engine(), const HomeScreen(), dark),
+          before: (t) async {
+        await t.tap(find.text('Contacts').last);
+        await t.pumpAndSettle();
+      });
+      await shot(t, '10_contacts_empty_phone_$m', phone,
+          () => _app(_engine(), const HomeScreen(), dark, contacts: _contacts(empty: true)),
+          before: (t) async {
+        await t.tap(find.text('Contacts').last);
+        await t.pumpAndSettle();
+      });
+      await shot(t, '11_contact_detail_phone_$m', phone,
+          () => _app(_engine(), const ContactDetailScreen(contactId: 'c3'), dark));
+      final c = _contacts();
+      await shot(t, '12_contact_edit_phone_$m', phone,
+          () => _app(_engine(), ContactEditScreen(contact: c.byId('c3')), dark, contacts: c));
+      await shot(t, '12_contact_add_phone_$m', phone,
+          () => _app(_engine(), const ContactEditScreen(), dark));
+      await shot(t, '13_keypad_contact_phone_$m', phone,
+          () => _app(_engine(), const HomeScreen(), dark), before: (t) async {
+        for (final k in ['6', '4', '7', '5', '5', '5', '1']) {
+          await t.tap(find.text(k).first);
+        }
+        await t.pumpAndSettle();
+      });
+      await shot(t, '14_contacts_desktop_$m', desktop,
+          () => _app(_engine(), const HomeScreen(), dark), before: (t) async {
+        await t.tap(find.text('Contacts').last);
         await t.pumpAndSettle();
       });
     });

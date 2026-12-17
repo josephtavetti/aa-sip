@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/contact_book.dart';
 import '../core/softphone_engine.dart';
 import '../models/account.dart';
 import '../theme/brand.dart';
@@ -99,6 +100,13 @@ class KeypadViewState extends State<KeypadView> {
 
     final enabled = engine.accounts.where((a) => a.enabled).toList();
     final hasNumber = _number.text.isNotEmpty;
+    // a saved contact matching what was typed (tap to use its number)
+    final matches = Provider.of<ContactBook?>(context)?.suggest(_number.text, max: 1) ?? const [];
+    final suggestion = matches.isEmpty ||
+            matches.first.$2.dialTarget(acc.domain) == _number.text.trim() ||
+            matches.first.$2.value.trim() == _number.text.trim()
+        ? null
+        : matches.first;
     final len = _number.text.length;
     final numberSize = len <= 11 ? 36.0 : (len <= 15 ? 30.0 : (len <= 20 ? 24.0 : 20.0));
 
@@ -159,6 +167,16 @@ class KeypadViewState extends State<KeypadView> {
                     onSubmitted: (_) => _dial(engine),
                   ),
                 ),
+                if (suggestion != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _ContactChip(
+                      name: suggestion.$1.name,
+                      detail: suggestion.$2.display,
+                      onTap: () => setNumber(suggestion.$2.dialTarget(acc.domain)),
+                    ),
+                  )
+                else
                 SizedBox(
                   height: keySize * 0.3 + 4,
                   child: _typing
@@ -230,6 +248,47 @@ class KeypadViewState extends State<KeypadView> {
           ),
         );
       }),
+    );
+  }
+}
+
+/// "Jane Doe +1 647 555 1234" above the dialpad: tap to fill in.
+class _ContactChip extends StatelessWidget {
+  const _ContactChip({required this.name, required this.detail, required this.onTap});
+
+  final String name;
+  final String detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      key: const Key('keypad-contact'),
+      color: scheme.surface,
+      shape: StadiumBorder(side: BorderSide(color: Theme.of(context).dividerColor)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 5, 14, 5),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Avatar(name: name, size: 30),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TextSpan(text: '  $detail', style: TextStyle(color: scheme.onSurfaceVariant)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

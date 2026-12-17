@@ -9,6 +9,7 @@ import '../theme/brand.dart';
 import 'about_screen.dart';
 import 'accounts_view.dart';
 import 'call_screen.dart';
+import 'contacts_view.dart';
 import 'keypad_view.dart';
 import 'log_screen.dart';
 import 'recents_view.dart';
@@ -36,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _destinations = [
     (Icons.dialpad_rounded, Icons.dialpad_rounded, 'Keypad'),
     (Icons.history_rounded, Icons.history_rounded, 'Recents'),
+    (Icons.contacts_outlined, Icons.contacts_rounded, 'Contacts'),
     (Icons.account_circle_outlined, Icons.account_circle, 'Accounts'),
   ];
 
@@ -81,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .addPostFrameCallback((_) => _keypadKey.currentState?.setNumber(r.callbackTarget));
   }
 
-  void _openAccounts() => setState(() => _tab = 2);
+  void _openAccounts() => setState(() => _tab = 3);
 
   void _menu(String v, SoftphoneEngine engine) {
     if (v == 'log') {
@@ -203,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final views = [
       KeypadView(key: _keypadKey, onAddAccount: _openAccounts),
       RecentsView(onRedial: _redial),
+      const ContactsView(),
       const AccountsView(),
     ];
 

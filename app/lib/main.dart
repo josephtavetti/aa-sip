@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 
 import 'core/android_background.dart';
 import 'core/app_log.dart';
+import 'core/contact_book.dart';
 import 'core/avetti_answer.dart';
 import 'core/call_alerts.dart';
 import 'core/softphone_engine.dart';
@@ -59,6 +60,9 @@ Future<void> main() async {
   final auth = AvettiAuth();
   await auth.load();
 
+  final contacts = ContactBook();
+  await contacts.load();
+
   final engine = SoftphoneEngine()..callerLookup = auth.lookupCall;
   await engine.loadAppearance();
   // Android: stay reachable in the background, reconnect on network change
@@ -77,6 +81,7 @@ Future<void> main() async {
     providers: [
       ChangeNotifierProvider.value(value: engine),
       ChangeNotifierProvider.value(value: auth),
+      ChangeNotifierProvider.value(value: contacts),
     ],
     child: const SoftphoneApp(),
   ));

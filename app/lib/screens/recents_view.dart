@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/contact_book.dart';
 import '../core/softphone_engine.dart';
 import '../models/call.dart';
 import '../theme/brand.dart';
@@ -197,18 +198,22 @@ class _RecentTile extends StatelessWidget {
     final base = r.outcome == CallOutcome.answered ? '$what · ${_dur(r.duration)}' : what;
     final detail = [base, if (r.callerName != null) r.callerName!, if (r.reason != null) r.reason!].join(' · ');
 
+    final title = r.callerName ??
+        Provider.of<ContactBook?>(context)?.forTarget(r.callbackTarget)?.name ??
+        r.displayName;
+
     return InkWell(
       onTap: onCall,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(children: [
-          Avatar(name: r.displayName, size: compact ? 36 : 42),
+          Avatar(name: title, size: compact ? 36 : 42),
           SizedBox(width: compact ? 12 : 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(r.displayName,
+                Text(title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
