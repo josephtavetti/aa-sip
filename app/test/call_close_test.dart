@@ -150,11 +150,11 @@ void main() {
     await _settle(t);
     _ev(e, 'CALL_INCOMING', 'x8');
     await _settle(t);
-    expect(find.byType(CallScreen), findsNWidgets(2));
+    expect(find.byType(CallScreen, skipOffstage: false), findsNWidgets(2));
     _ev(e, 'CALL_CLOSED', 'x7');
     await _settle(t);
     // the first call's screen is gone, the ringing call's screen stays
-    expect(find.byType(CallScreen), findsOneWidget);
+    expect(find.byType(CallScreen, skipOffstage: false), findsOneWidget);
     expect(find.text('Incoming call'), findsOneWidget);
     _ev(e, 'CALL_CLOSED', 'x8', scode: 487);
     await _settle(t);
@@ -171,7 +171,7 @@ void main() {
     await _settle(t);
     _ev(e, 'CALL_CLOSED', 'x10', scode: 487);
     await _settle(t);
-    expect(find.byType(CallScreen), findsOneWidget);
+    expect(find.byType(CallScreen, skipOffstage: false), findsOneWidget);
     _ev(e, 'CALL_CLOSED', 'x9');
     await _settle(t);
     expect(find.byType(CallScreen), findsNothing);
