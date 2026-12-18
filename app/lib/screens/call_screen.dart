@@ -10,6 +10,9 @@ import '../theme/brand.dart';
 import '../widgets/avatar.dart';
 import '../widgets/dialpad.dart';
 
+/// Route name of the call screen, so one call's screen can tell another's.
+const callRouteName = 'call';
+
 /// Full-screen view for one call: incoming (answer/decline) or in progress.
 class CallScreen extends StatefulWidget {
   const CallScreen({super.key, required this.call});
@@ -49,7 +52,19 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
     if (_closing) return;
     _closing = true;
     Future.delayed(const Duration(milliseconds: 1400), () {
-      if (mounted) Navigator.of(context).maybePop();
+      if (!mounted) return;
+      // Close this call's own screen, not whatever is on top: a transfer box
+      // for this call is closed with it, but another call's screen above it
+      // (call waiting) stays open.
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      final nav = Navigator.of(context);
+      nav.popUntil((r) => r == route || r.settings.name == callRouteName);
+      if (route.isCurrent) {
+        nav.pop();
+      } else if (route.isActive) {
+        nav.removeRoute(route);
+      }
     });
   }
 

@@ -139,19 +139,40 @@ void main() {
     _ev(e, 'CALL_CLOSED', 'x6');
     await _settle(t);
     expect(find.byType(CallScreen), findsNothing);
+    expect(find.text('Transfer call'), findsNothing);
     await done(t);
   });
 
-  testWidgets('second call: first screen closes, second one shows', (t) async {
+  testWidgets('call waiting: each call closes its own screen', (t) async {
     final e = await start(t);
     _ev(e, 'CALL_OUTGOING', 'x7');
     _ev(e, 'CALL_ESTABLISHED', 'x7');
     await _settle(t);
     _ev(e, 'CALL_INCOMING', 'x8');
     await _settle(t);
+    expect(find.byType(CallScreen), findsNWidgets(2));
     _ev(e, 'CALL_CLOSED', 'x7');
     await _settle(t);
+    // the first call's screen is gone, the ringing call's screen stays
+    expect(find.byType(CallScreen), findsOneWidget);
+    expect(find.text('Incoming call'), findsOneWidget);
     _ev(e, 'CALL_CLOSED', 'x8', scode: 487);
+    await _settle(t);
+    expect(find.byType(CallScreen), findsNothing);
+    await done(t);
+  });
+
+  testWidgets('call waiting: second call ends first, then the first', (t) async {
+    final e = await start(t);
+    _ev(e, 'CALL_OUTGOING', 'x9');
+    _ev(e, 'CALL_ESTABLISHED', 'x9');
+    await _settle(t);
+    _ev(e, 'CALL_INCOMING', 'x10');
+    await _settle(t);
+    _ev(e, 'CALL_CLOSED', 'x10', scode: 487);
+    await _settle(t);
+    expect(find.byType(CallScreen), findsOneWidget);
+    _ev(e, 'CALL_CLOSED', 'x9');
     await _settle(t);
     expect(find.byType(CallScreen), findsNothing);
     await done(t);

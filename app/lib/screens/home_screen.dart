@@ -29,7 +29,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  String? _shownCallId; // call currently displayed on a CallScreen
+  final _shownCalls = <String>{}; // calls currently shown on a CallScreen
   final _keypadKey = GlobalKey<KeypadViewState>();
 
   late final SoftphoneEngine _engine;
@@ -57,8 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Opens the call screen automatically for incoming / new calls.
   void _maybeShowCall() {
     final call = _engine.focusedCall;
-    if (call == null || call.id == _shownCallId || !mounted) return;
-    _shownCallId = call.id;
+    if (call == null || _shownCalls.contains(call.id) || !mounted) return;
+    _shownCalls.add(call.id);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Navigator.of(context).push(PageRouteBuilder(
         pageBuilder: (_, __, ___) => CallScreen(call: call),
@@ -71,8 +71,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         fullscreenDialog: true,
+        settings: const RouteSettings(name: callRouteName),
       ));
-      _shownCallId = null;
+      _shownCalls.remove(call.id);
       _maybeShowCall(); // another call may be waiting
     });
   }
